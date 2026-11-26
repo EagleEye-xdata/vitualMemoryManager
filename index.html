@@ -1,0 +1,1226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Virtual Memory Manager (VMM) · Interactive Simulator</title>
+<style>
+  :root {
+    --bg-main: #0d1117;
+    --bg-card: #161b22;
+    --bg-panel: #21262d;
+    --border: #30363d;
+    --border-bright: #484f58;
+    --text-main: #f0f6fc;
+    --text-muted: #8b949e;
+    --accent: #58a6ff;
+    --accent-hover: #79c0ff;
+    --hit: #3fb950;
+    --hit-bg: rgba(63, 185, 80, 0.15);
+    --miss: #d29922;
+    --miss-bg: rgba(210, 153, 34, 0.15);
+    --fault: #f85149;
+    --fault-bg: rgba(248, 81, 73, 0.15);
+    --active: #a371f7;
+    --active-bg: rgba(163, 113, 247, 0.2);
+    --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg-main);
+    color: var(--text-main);
+    font-family: var(--font-sans);
+    line-height: 1.5;
+    padding: 16px;
+    font-size: 13px;
+    overflow-x: hidden;
+  }
+
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 12px 18px;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .brand-badge {
+    background: var(--accent);
+    color: #000;
+    font-weight: 700;
+    font-size: 11px;
+    padding: 2px 7px;
+    border-radius: 4px;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+  }
+  .brand h1 {
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.2px;
+  }
+
+  .btn {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    color: var(--text-main);
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn:hover {
+    background: var(--border);
+    border-color: var(--border-bright);
+  }
+  .btn-primary {
+    background: #238636;
+    border-color: #2ea043;
+    color: #fff;
+  }
+  .btn-primary:hover {
+    background: #2ea043;
+  }
+  .btn-danger {
+    background: rgba(248, 81, 73, 0.1);
+    border-color: var(--fault);
+    color: var(--fault);
+  }
+  .btn-danger:hover {
+    background: var(--fault);
+    color: #fff;
+  }
+
+  /* Grid Layout */
+  .dashboard {
+    display: grid;
+    grid-template-columns: 360px 1fr 340px;
+    gap: 16px;
+  }
+  @media (max-width: 1200px) {
+    .dashboard { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .card-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-main);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .badge {
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+  .badge-hit { background: var(--hit-bg); color: var(--hit); border: 1px solid var(--hit); }
+  .badge-miss { background: var(--miss-bg); color: var(--miss); border: 1px solid var(--miss); }
+  .badge-fault { background: var(--fault-bg); color: var(--fault); border: 1px solid var(--fault); }
+  .badge-info { background: rgba(88, 166, 255, 0.15); color: var(--accent); border: 1px solid var(--accent); }
+
+  /* Control Panel */
+  .control-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .control-label {
+    font-size: 11px;
+    color: var(--text-muted);
+    font-weight: 500;
+    text-transform: uppercase;
+  }
+  .select-input, .text-input {
+    background: var(--bg-main);
+    border: 1px solid var(--border);
+    color: var(--text-main);
+    padding: 6px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    width: 100%;
+    outline: none;
+  }
+  .select-input:focus, .text-input:focus {
+    border-color: var(--accent);
+  }
+
+  .action-buttons {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* Stats Cards */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .stat-box {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+  }
+  .stat-label {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .stat-value {
+    font-size: 18px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+    margin-top: 2px;
+  }
+
+  /* Current Address Inspector */
+  .address-inspector {
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .binary-strip {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    font-family: var(--font-mono);
+    text-align: center;
+  }
+  .bit-chunk {
+    background: var(--bg-main);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+  }
+  .bit-chunk.page { border-color: #a371f7; }
+  .bit-chunk.offset { border-color: #58a6ff; }
+  .bit-name {
+    font-size: 10px;
+    text-transform: uppercase;
+    font-weight: 700;
+    margin-bottom: 4px;
+  }
+  .bit-chunk.page .bit-name { color: #a371f7; }
+  .bit-chunk.offset .bit-name { color: #58a6ff; }
+  .bit-binary {
+    font-size: 14px;
+    letter-spacing: 2px;
+    font-weight: 600;
+  }
+  .bit-decimal {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  /* Pipeline Steps */
+  .pipeline-flow {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    position: relative;
+  }
+  .flow-step {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 12px;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    font-size: 12px;
+    transition: all 0.2s ease;
+  }
+  .flow-step.active {
+    border-color: var(--accent);
+    background: var(--active-bg);
+  }
+  .flow-step-left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .step-num {
+    background: var(--border);
+    color: var(--text-main);
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 700;
+  }
+
+  /* Tables */
+  .table-container {
+    max-height: 260px;
+    overflow-y: auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-main);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--font-mono);
+    font-size: 11px;
+  }
+  th {
+    background: var(--bg-panel);
+    color: var(--text-muted);
+    text-align: left;
+    padding: 6px 8px;
+    position: sticky;
+    top: 0;
+    font-weight: 600;
+    border-bottom: 1px solid var(--border);
+    font-size: 10px;
+    text-transform: uppercase;
+  }
+  td {
+    padding: 5px 8px;
+    border-bottom: 1px solid #21262d;
+  }
+  tr.highlight-hit {
+    background: var(--hit-bg);
+    color: var(--hit);
+    font-weight: 600;
+  }
+  tr.highlight-active {
+    background: var(--active-bg);
+    color: #d2a8ff;
+    font-weight: 600;
+  }
+
+  /* Physical Frame Map Grid */
+  .ram-grid {
+    display: grid;
+    grid-template-columns: repeat(16, 1fr);
+    gap: 3px;
+    padding: 4px;
+    background: var(--bg-main);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+  .ram-cell {
+    aspect-ratio: 1;
+    background: var(--bg-panel);
+    border: 1px solid var(--border);
+    border-radius: 2px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 8px;
+    font-family: var(--font-mono);
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .ram-cell:hover {
+    border-color: var(--accent);
+    transform: scale(1.1);
+    z-index: 2;
+  }
+  .ram-cell.occupied {
+    background: rgba(88, 166, 255, 0.25);
+    border-color: #388bfd;
+  }
+  .ram-cell.current {
+    background: var(--hit);
+    color: #000;
+    font-weight: 700;
+    box-shadow: 0 0 8px var(--hit);
+  }
+
+  /* Result Box */
+  .result-box {
+    background: linear-gradient(135deg, rgba(88, 166, 255, 0.1), rgba(163, 113, 247, 0.1));
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    padding: 12px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    text-align: center;
+  }
+  .result-val {
+    font-size: 20px;
+    font-weight: 700;
+    font-family: var(--font-mono);
+  }
+  .result-val.signed {
+    color: #3fb950;
+  }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg-main); }
+  ::-webkit-scrollbar-thumb { background: var(--border-bright); border-radius: 3px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span class="brand-badge">MMU</span>
+    <div>
+      <h1>Virtual Memory Manager · Visual Simulator</h1>
+      <p style="font-size: 11px; color: var(--text-muted);">OS Paging Architecture with TLB, Page Table & Backing Store</p>
+    </div>
+  </div>
+
+  <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+    <button id="btnPlay" class="btn btn-primary">▶ Run</button>
+    <button id="btnStep" class="btn">⏭ Step</button>
+    <button id="btnStep10" class="btn">+10 Steps</button>
+    <button id="btnReset" class="btn btn-danger">↺ Reset</button>
+  </div>
+</header>
+
+<div class="dashboard">
+
+  <!-- LEFT COLUMN: Controls & Configurations -->
+  <div style="display: flex; flex-direction: column; gap: 16px;">
+    
+    <!-- Config Card -->
+    <div class="card">
+      <div class="card-title">
+        <span>Simulation Controls</span>
+        <span id="execIndexBadge" class="badge badge-info">Address 0 / 1000</span>
+      </div>
+
+      <div class="control-group">
+        <label class="control-label">Physical Frames</label>
+        <select id="cfgFrames" class="select-input">
+          <option value="256" selected>256 Frames (No Eviction Needed)</option>
+          <option value="128">128 Frames (Forces Page Replacement)</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label class="control-label">TLB Policy (16 slots)</label>
+        <select id="cfgTlbPolicy" class="select-input">
+          <option value="FIFO" selected>FIFO (First-In, First-Out)</option>
+          <option value="LRU">LRU (Least Recently Used)</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label class="control-label">Page Replacement Policy (128 frames)</label>
+        <select id="cfgPagePolicy" class="select-input">
+          <option value="FIFO" selected>FIFO (Circular Frame Eviction)</option>
+          <option value="LRU">LRU (Timestamp Eviction)</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <div style="display: flex; justify-content: space-between;">
+          <label class="control-label">Simulation Speed</label>
+          <span id="speedLabel" style="font-size: 11px; font-family: var(--font-mono); color: var(--accent);">150 ms</span>
+        </div>
+        <input id="cfgSpeed" type="range" min="20" max="600" value="150" step="10" style="accent-color: var(--accent); width: 100%;">
+      </div>
+    </div>
+
+    <!-- Custom Address Input -->
+    <div class="card">
+      <div class="card-title">
+        <span>Translate Custom Address</span>
+        <span class="badge badge-info">16-bit</span>
+      </div>
+      <div style="display: flex; gap: 8px;">
+        <input id="inputCustomAddr" type="number" min="0" max="65535" placeholder="e.g. 30198" class="text-input" style="font-family: var(--font-mono);">
+        <button id="btnCustomTranslate" class="btn btn-primary" style="white-space: nowrap;">Translate</button>
+      </div>
+      <div style="display: flex; gap: 6px; flex-wrap: wrap;">
+        <button class="btn quick-btn" data-addr="16916" style="padding: 3px 6px; font-size: 10px;">16916 (p66, o20)</button>
+        <button class="btn quick-btn" data-addr="62493" style="padding: 3px 6px; font-size: 10px;">62493 (p244, o29)</button>
+        <button class="btn quick-btn" data-addr="30198" style="padding: 3px 6px; font-size: 10px;">30198 (p117, o246)</button>
+        <button class="btn quick-btn" data-addr="53683" style="padding: 3px 6px; font-size: 10px;">53683 (p209, o179)</button>
+      </div>
+    </div>
+
+    <!-- Real-Time Metrics -->
+    <div class="card">
+      <div class="card-title">
+        <span>Performance Metrics</span>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-label">Total Addresses</div>
+          <div id="statTotal" class="stat-value">0</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">RAM Allocated</div>
+          <div id="statFramesUsed" class="stat-value" style="color: var(--accent);">0 / 256</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">Page Faults</div>
+          <div id="statFaults" class="stat-value" style="color: var(--fault);">0</div>
+          <div id="statFaultRate" style="font-size: 10px; color: var(--text-muted); font-family: var(--font-mono);">Rate: 0.00%</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-label">TLB Hits</div>
+          <div id="statHits" class="stat-value" style="color: var(--hit);">0</div>
+          <div id="statHitRate" style="font-size: 10px; color: var(--text-muted); font-family: var(--font-mono);">Rate: 0.00%</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- CENTER COLUMN: Address Decomposition & Step-by-Step Flow -->
+  <div style="display: flex; flex-direction: column; gap: 16px;">
+    
+    <!-- Active Address Breakdown -->
+    <div class="card">
+      <div class="card-title">
+        <span>Active Address Breakdown</span>
+        <span id="badgeStatus" class="badge badge-info">IDLE</span>
+      </div>
+
+      <div class="address-inspector">
+        <div style="display: flex; justify-content: space-between; align-items: baseline;">
+          <span style="font-size: 12px; color: var(--text-muted);">Virtual Address (Decimal):</span>
+          <span id="dispVirtDec" style="font-size: 22px; font-weight: 700; font-family: var(--font-mono); color: #fff;">—</span>
+        </div>
+
+        <div class="binary-strip">
+          <div class="bit-chunk page">
+            <div class="bit-name">Page Number (Bits 15-8)</div>
+            <div id="dispPageBin" class="bit-binary">00000000</div>
+            <div id="dispPageDec" class="bit-decimal">Page = 0 (0x00)</div>
+          </div>
+          <div class="bit-chunk offset">
+            <div class="bit-name">Offset (Bits 7-0)</div>
+            <div id="dispOffsetBin" class="bit-binary">00000000</div>
+            <div id="dispOffsetDec" class="bit-decimal">Offset = 0 (0x00)</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Execution Pipeline Flow -->
+      <div class="pipeline-flow">
+        
+        <!-- Step 1: TLB -->
+        <div id="stepTlb" class="flow-step">
+          <div class="flow-step-left">
+            <div class="step-num">1</div>
+            <div>
+              <div style="font-weight: 600;">TLB Cache Search (16 Entries)</div>
+              <div id="tlbStepDesc" style="font-size: 11px; color: var(--text-muted);">Fast hardware cache lookup</div>
+            </div>
+          </div>
+          <span id="badgeTlb" class="badge">—</span>
+        </div>
+
+        <!-- Step 2: Page Table -->
+        <div id="stepPt" class="flow-step">
+          <div class="flow-step-left">
+            <div class="step-num">2</div>
+            <div>
+              <div style="font-weight: 600;">Page Table Lookup (256 Entries)</div>
+              <div id="ptStepDesc" style="font-size: 11px; color: var(--text-muted);">Checks if page exists in RAM</div>
+            </div>
+          </div>
+          <span id="badgePt" class="badge">—</span>
+        </div>
+
+        <!-- Step 3: Backing Store (On Fault) -->
+        <div id="stepDisk" class="flow-step">
+          <div class="flow-step-left">
+            <div class="step-num">3</div>
+            <div>
+              <div style="font-weight: 600;">Backing Store (BACKING_STORE.bin)</div>
+              <div id="diskStepDesc" style="font-size: 11px; color: var(--text-muted);">Loads 256 bytes from disk into frame</div>
+            </div>
+          </div>
+          <span id="badgeDisk" class="badge">—</span>
+        </div>
+
+        <!-- Step 4: Physical Address Calculation -->
+        <div id="stepPhys" class="flow-step">
+          <div class="flow-step-left">
+            <div class="step-num">4</div>
+            <div>
+              <div style="font-weight: 600;">Physical Address Translation</div>
+              <div id="physFormula" style="font-size: 11px; color: var(--text-muted); font-family: var(--font-mono);">Physical = (Frame × 256) + Offset</div>
+            </div>
+          </div>
+          <span id="badgePhys" class="badge badge-info">—</span>
+        </div>
+
+      </div>
+
+      <!-- Result Card -->
+      <div class="result-box">
+        <div>
+          <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Translated Physical Address</div>
+          <div id="dispPhysAddr" class="result-val" style="color: var(--accent);">—</div>
+        </div>
+        <div>
+          <div style="font-size: 11px; color: var(--text-muted); text-transform: uppercase;">Byte Value Read from RAM</div>
+          <div id="dispByteValue" class="result-val signed">—</div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Physical Memory Frame Grid -->
+    <div class="card">
+      <div class="card-title">
+        <span>RAM Frame Map (Physical Memory)</span>
+        <span id="dispRamMode" class="badge badge-info">256 Frames</span>
+      </div>
+      <div id="ramGrid" class="ram-grid"></div>
+      <div style="display: flex; gap: 12px; font-size: 10px; color: var(--text-muted);">
+        <span>■ Gray: Free</span>
+        <span style="color: var(--accent);">■ Blue: Allocated</span>
+        <span style="color: var(--hit);">■ Green: Currently Accessed</span>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- RIGHT COLUMN: Hardware State Inspector (TLB, Page Table, Activity Log) -->
+  <div style="display: flex; flex-direction: column; gap: 16px;">
+    
+    <!-- TLB Table -->
+    <div class="card">
+      <div class="card-title">
+        <span>TLB Cache (16 Slots)</span>
+        <span id="dispTlbSlots" class="badge badge-info">0 / 16 Used</span>
+      </div>
+      <div class="table-container" style="max-height: 190px;">
+        <table id="tblTlb">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Page</th>
+              <th>Frame</th>
+              <th>Last Used</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Page Table Inspector -->
+    <div class="card">
+      <div class="card-title">
+        <span>Page Table</span>
+        <input id="inputSearchPt" type="text" placeholder="Filter page..." style="background: var(--bg-main); border: 1px solid var(--border); color: #fff; font-size: 10px; padding: 2px 6px; border-radius: 4px; width: 90px;">
+      </div>
+      <div class="table-container" style="max-height: 160px;" id="ptScrollContainer">
+        <table id="tblPt">
+          <thead>
+            <tr>
+              <th>Page</th>
+              <th>Status</th>
+              <th>Frame #</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Recent Translations Log -->
+    <div class="card">
+      <div class="card-title">
+        <span>Translation Log</span>
+        <button id="btnClearLog" class="btn" style="padding: 2px 6px; font-size: 10px;">Clear</button>
+      </div>
+      <div class="table-container" style="max-height: 180px;">
+        <table id="tblLog">
+          <thead>
+            <tr>
+              <th>Virtual</th>
+              <th>Physical</th>
+              <th>Value</th>
+              <th>Event</th>
+            </tr>
+          </thead>
+          <tbody id="tblLogBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+
+<script>
+/* Embedded Backing Store (65536 bytes) & Addresses (1000 items) */
+const DISK_B64 = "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AAACowAAAqQAAAKlAAACpgAAAqcAAAKoAAACqQAAAqoAAAKrAAACrAAAAq0AAAKuAAACrwAAArAAAAKxAAACsgAAArMAAAK0AAACtQAAArYAAAK3AAACuAAAArkAAAK6AAACuwAAArwAAAK9AAACvgAAAr8AAALAAAACwQAAAsIAAALDAAACxAAAAsUAAALGAAACxwAAAsgAAALJAAACygAAAssAAALMAAACzQAAAs4AAALPAAAC0AAAAtEAAALSAAAC0wAAAtQAAALVAAAC1gAAAtcAAALYAAAC2QAAAtoAAALbAAAC3AAAAt0AAALeAAAC3wAAAuAAAALhAAAC4gAAAuMAAALkAAAC5QAAAuYAAALnAAAC6AAAAukAAALqAAAC6wAAAuwAAALtAAAC7gAAAu8AAALwAAAC8QAAAvIAAALzAAAC9AAAAvUAAAL2AAAC9wAAAvgAAAL5AAAC+gAAAvsAAAL8AAAC/QAAAv4AAAL/AAADAAAAAwEAAAMCAAADAwAAAwQAAAMFAAADBgAAAwcAAAMIAAADCQAAAwoAAAMLAAADDAAAAw0AAAMOAAADDwAAAxAAAAMRAAADEgAAAxMAAAMUAAADFQAAAxYAAAMXAAADGAAAAxkAAAMaAAADGwAAAxwAAAMdAAADHgAAAx8AAAMgAAADIQAAAyIAAAMjAAADJAAAAyUAAAMmAAADJwAAAygAAAMpAAADKgAAAysAAAMsAAADLQAAAy4AAAMvAAADMAAAAzEAAAMyAAADMwAAAzQAAAM1AAADNgAAAzcAAAM4AAADOQAAAzoAAAM7AAADPAAAAz0AAAM+AAADPwAAA0AAAANBAAADQgAAA0MAAANEAAADRQAAA0YAAANHAAADSAAAA0kAAANKAAADSwAAA0wAAANNAAADTgAAA08AAANQAAADUQAAA1IAAANTAAADVAAAA1UAAANWAAADVwAAA1gAAANZAAADWgAAA1sAAANcAAADXQAAA14AAANfAAADYAAAA2EAAANiAAADYwAAA2QAAANlAAADZgAAA2cAAANoAAADaQAAA2oAAANrAAADbAAAA20AAANuAAADbwAAA3AAAANxAAADcgAAA3MAAAN0AAADdQAAA3YAAAN3AAADeAAAA3kAAAN6AAADewAAA3wAAAN9AAADfgAAA38AAAOAAAADgQAAA4IAAAODAAADhAAAA4UAAAOGAAADhwAAA4gAAAOJAAADigAAA4sAAAOMAAADjQAAA44AAAOPAAADkAAAA5EAAAOSAAADkwAAA5QAAAOVAAADlgAAA5cAAAOYAAADmQAAA5oAAAObAAADnAAAA50AAAOeAAADnwAAA6AAAAOhAAADogAAA6MAAAOkAAADpQAAA6YAAAOnAAADqAAAA6kAAAOqAAADqwAAA6wAAAOtAAADrgAAA68AAAOwAAADsQAAA7IAAAOzAAADtAAAA7UAAAO2AAADtwAAA7gAAAO5AAADugAAA7sAAAO8AAADvQAAA74AAAO/AAADwAAAA8EAAAPCAAADwwAAA8QAAAPFAAADxgAAA8cAAAPIAAADyQAAA8oAAAPLAAADzAAAA80AAAPOAAADzwAAA9AAAAPRAAAD0gAAA9MAAAPUAAAD1QAAA9YAAAPXAAAD2AAAA9kAAAPaAAAD2wAAA9wAAAPdAAAD3gAAA98AAAPgAAAD4QAAA+IAAAPjAAAD5AAAA+UAAAPmAAAD5wAAA+gAAAPpAAAD6gAAA+sAAAPsAAAD7QAAA+4AAAPvAAAD8AAAA/EAAAPyAAAD8wAAA/QAAAP1AAAD9gAAA/cAAAP4AAAD+QAAA/oAAAP7AAAD/AAAA/0AAAP+AAAD/wAABAAAAAQBAAAEAgAABAMAAAQEAAAEBQAABAYAAAQHAAAECAAABAkAAAQKAAAECwAABAwAAAQNAAAEDgAABA8AAAQQAAAEEQAABBIAAAQTAAAEFAAABBUAAAQWAAAEFwAABBgAAAQZAAAEGgAABBsAAAQcAAAEHQAABB4AAAQfAAAEIAAABCEAAAQiAAAEIwAABCQAAAQlAAAEJgAABCcAAAQoAAAEKQAABCoAAAQrAAAELAAABC0AAAQuAAAELwAABDAAAAQxAAAEMgAABDMAAAQ0AAAENQAABDYAAAQ3AAAEOAAABDkAAAQ6AAAEOwAABDwAAAQ9AAAEPgAABD8AAARAAAAEQQAABEIAAARDAAAERAAABEUAAARGAAAERwAABEgAAARJAAAESgAABEsAAARMAAAETQAABE4AAARPAAAEUAAABFEAAARSAAAEUwAABFQAAARVAAAEVgAABFcAAARYAAAEWQAABFoAAARbAAAEXAAABF0AAAReAAAEXwAABGAAAARhAAAEYgAABGMAAARkAAAEZQAABGYAAARnAAAEaAAABGkAAARqAAAEawAABGwAAARtAAAEbgAABG8AAARwAAAEcQAABHIAAARzAAAEdAAABHUAAAR2AAAEdwAABHgAAAR5AAAEegAABHsAAAR8AAAEfQAABH4AAAR/AAAEgAAABIEAAASCAAAEgwAABIQAAASFAAAEhgAABIcAAASIAAAEiQAABIoAAASLAAAEjAAABI0AAASOAAAEjwAABJAAAASRAAAEkgAABJMAAASUAAAElQAABJYAAASXAAAEmAAABJkAAASaAAAEmwAABJwAAASdAAAEngAABJ8AAASgAAAEoQAABKIAAASjAAAEpAAABKUAAASmAAAEpwAABKgAAASpAAAEqgAABKsAAASsAAAErQAABK4AAASvAAAEsAAABLEAAASyAAAEswAABLQAAAS1AAAEtgAABLcAAAS4AAAEuQAABLoAAAS7AAAEvAAABL0AAAS+AAAEvwAABMAAAATBAAAEwgAABMMAAATEAAAExQAABMYAAATHAAAEyAAABMkAAATKAAAEywAABMwAAATNAAAEzgAABM8AAATQAAAE0QAABNIAAATTAAAE1AAABNUAAATWAAAE1wAABNgAAATZAAAE2gAABNsAAATcAAAE3QAABN4AAATfAAAE4AAABOEAAATiAAAE4wAABOQAAATlAAAE5gAABOcAAAToAAAE6QAABOoAAATrAAAE7AAABO0AAATuAAAE7wAABPAAAATxAAAE8gAABPMAAAT0AAAE9QAABPYAAAT3AAAE+AAABPkAAAT6AAAE+wAABPwAAAT9AAAE/gAABP8AAAUAAAAFAQAABQIAAAUDAAAFBAAABQUAAAUGAAAFBwAABQgAAAUJAAAFCgAABQsAAAUMAAAFDQAABQ4AAAUPAAAFEAAABREAAAUSAAAFEwAABRQAAAUVAAAFFgAABRcAAAUYAAAFGQAABRoAAAUbAAAFHAAABR0AAAUeAAAFHwAABSAAAAUhAAAFIgAABSMAAAUkAAAFJQAABSYAAAUnAAAFKAAABSkAAAUqAAAFKwAABSwAAAUtAAAFLgAABS8AAAUwAAAFMQAABTIAAAUzAAAFNAAABTUAAAU2AAAFNwAABTgAAAU5AAAFOgAABTsAAAU8AAAFPQAABT4AAAU/AAAFQAAABUEAAAVCAAAFQwAABUQAAAVFAAAFRgAABUcAAAVIAAAFSQAABUoAAAVLAAAFTAAABU0AAAVOAAAFTwAABVAAAAVRAAAFUgAABVMAAAVUAAAFVQAABVYAAAVXAAAFWAAABVkAAAVaAAAFWwAABVwAAAVdAAAFXgAABV8AAAVgAAAFYQAABWIAAAVjAAAFZAAABWUAAAVmAAAFZwAABWgAAAVpAAAFagAABWsAAAVsAAAFbQAABW4AAAVvAAAFcAAABXEAAAVyAAAFcwAABXQAAAV1AAAFdgAABXcAAAV4AAAFeQAABXoAAAV7AAAFfAAABX0AAAV+AAAFfwAABYAAAAWBAAAFggAABYMAAAWEAAAFhQAABYYAAAWHAAAFiAAABYkAAAWKAAAFiwAABYwAAAWNAAAFjgAABY8AAAWQAAAFkQAABZIAAAWTAAAFlAAABZUAAAWWAAAFlwAABZgAAAWZAAAFmgAABZsAAAWcAAAFnQAABZ4AAAWfAAAFoAAABaEAAAWiAAAFowAABaQAAAWlAAAFpgAABacAAAWoAAAFqQAABaoAAAWrAAAFrAAABa0AAAWuAAAFrwAABbAAAAWxAAAFsgAABbMAAAW0AAAFtQAABbYAAAW3AAAFuAAABbkAAAW6AAAFuwAABbwAAAW9AAAFvgAABb8AAAXAAAAFwQAABcIAAAXDAAAFxAAABcUAAAXGAAAFxwAABcgAAAXJAAAFygAABcsAAAXMAAAFzQAABc4AAAXPAAAF0AAABdEAAAXSAAAF0wAABdQAAAXVAAAF1gAABdcAAAXYAAAF2QAABdoAAAXbAAAF3AAABd0AAAXeAAAF3wAABeAAAAXhAAAF4gAABeMAAAXkAAAF5QAABeYAAAXnAAAF6AAABekAAAXqAAAF6wAABewAAAXtAAAF7gAABe8AAAXwAAAF8QAABfIAAAXzAAAF9AAABfUAAAX2AAAF9wAABfgAAAX5AAAF+gAABfsAAAX8AAAF/QAABf4AAAX/AAAGAAAABgEAAAYCAAAGAwAABgQAAAYFAAAGBgAABgcAAAYIAAAGCQAABgoAAAYLAAAGDAAABg0AAAYOAAAGDwAABhAAAAYRAAAGEgAABhMAAAYUAAAGFQAABhYAAAYXAAAGGAAABhkAAAYaAAAGGwAABhwAAAYdAAAGHgAABh8AAAYgAAAGIQAABiIAAAYjAAAGJAAABiUAAAYmAAAGJwAABigAAAYpAAAGKgAABisAAAYsAAAGLQAABi4AAAYvAAAGMAAABjEAAAYyAAAGMwAABjQAAAY1AAAGNgAABjcAAAY4AAAGOQAABjoAAAY7AAAGPAAABj0AAAY+AAAGPwAABkAAAAZBAAAGQgAABkMAAAZEAAAGRQAABkYAAAZHAAAGSAAABkkAAAZKAAAGSwAABkwAAAZNAAAGTgAABk8AAAZQAAAGUQAABlIAAAZTAAAGVAAABlUAAAZWAAAGVwAABlgAAAZZAAAGWgAABlsAAAZcAAAGXQAABl4AAAZfAAAGYAAABmEAAAZiAAAGYwAABmQAAAZlAAAGZgAABmcAAAZoAAAGaQAABmoAAAZrAAAGbAAABm0AAAZuAAAGbwAABnAAAAZxAAAGcgAABnMAAAZ0AAAGdQAABnYAAAZ3AAAGeAAABnkAAAZ6AAAGewAABnwAAAZ9AAAGfgAABn8AAAaAAAAGgQAABoIAAAaDAAAGhAAABoUAAAaGAAAGhwAABogAAAaJAAAGigAABosAAAaMAAAGjQAABo4AAAaPAAAGkAAABpEAAAaSAAAGkwAABpQAAAaVAAAGlgAABpcAAAaYAAAGmQAABpoAAAabAAAGnAAABp0AAAaeAAAGnwAABqAAAAahAAAGogAABqMAAAakAAAGpQAABqYAAAanAAAGqAAABqkAAAaqAAAGqwAABqwAAAatAAAGrgAABq8AAAawAAAGsQAABrIAAAazAAAGtAAABrUAAAa2AAAGtwAABrgAAAa5AAAGugAABrsAAAa8AAAGvQAABr4AAAa/AAAGwAAABsEAAAbCAAAGwwAABsQAAAbFAAAGxgAABscAAAbIAAAGyQAABsoAAAbLAAAGzAAABs0AAAbOAAAGzwAABtAAAAbRAAAG0gAABtMAAAbUAAAG1QAABtYAAAbXAAAG2AAABtkAAAbaAAAG2wAABtwAAAbdAAAG3gAABt8AAAbgAAAG4QAABuIAAAbjAAAG5AAABuUAAAbmAAAG5wAABugAAAbpAAAG6gAABusAAAbsAAAG7QAABu4AAAbvAAAG8AAABvEAAAbyAAAG8wAABvQAAAb1AAAG9gAABvcAAAb4AAAG+QAABvoAAAb7AAAG/AAABv0AAAb+AAAG/wAABwAAAAcBAAAHAgAABwMAAAcEAAAHBQAABwYAAAcHAAAHCAAABwkAAAcKAAAHCwAABwwAAAcNAAAHDgAABw8AAAcQAAAHEQAABxIAAAcTAAAHFAAABxUAAAcWAAAHFwAABxgAAAcZAAAHGgAABxsAAAccAAAHHQAABx4AAAcfAAAHIAAAByEAAAciAAAHIwAAByQAAAclAAAHJgAABycAAAcoAAAHKQAAByoAAAcrAAAHLAAABy0AAAcuAAAHLwAABzAAAAcxAAAHMgAABzMAAAc0AAAHNQAABzYAAAc3AAAHOAAABzkAAAc6AAAHOwAABzwAAAc9AAAHPgAABz8AAAdAAAAHQQAAB0IAAAdDAAAHRAAAB0UAAAdGAAAHRwAAB0gAAAdJAAAHSgAAB0sAAAdMAAAHTQAAB04AAAdPAAAHUAAAB1EAAAdSAAAHUwAAB1QAAAdVAAAHVgAAB1cAAAdYAAAHWQAAB1oAAAdbAAAHXAAAB10AAAdeAAAHXwAAB2AAAAdhAAAHYgAAB2MAAAdkAAAHZQAAB2YAAAdnAAAHaAAAB2kAAAdqAAAHawAAB2wAAAdtAAAHbgAAB28AAAdwAAAHcQAAB3IAAAdzAAAHdAAAB3UAAAd2AAAHdwAAB3gAAAd5AAAHegAAB3sAAAd8AAAHfQAAB34AAAd/AAAHgAAAB4EAAAeCAAAHgwAAB4QAAAeFAAAHhgAAB4cAAAeIAAAHiQAAB4oAAAeLAAAHjAAAB40AAAeOAAAHjwAAB5AAAAeRAAAHkgAAB5MAAAeUAAAHlQAAB5YAAAeXAAAHmAAAB5kAAAeaAAAHmwAAB5wAAAedAAAHngAAB58AAAegAAAHoQAAB6IAAAejAAAHpAAAB6UAAAemAAAHpwAAB6gAAAepAAAHqgAAB6sAAAesAAAHrQAAB64AAAevAAAHsAAAB7EAAAeyAAAHswAAB7QAAAe1AAAHtgAAB7cAAAe4AAAHuQAAB7oAAAe7AAAHvAAAB70AAAe+AAAHvwAAB8AAAAfBAAAHwgAAB8MAAAfEAAAHxQAAB8YAAAfHAAAHyAAAB8kAAAfKAAAHywAAB8wAAAfNAAAHzgAAB88AAAfQAAAH0QAAB9IAAAfTAAAH1AAAB9UAAAfWAAAH1wAAB9gAAAfZAAAH2gAAB9sAAAfcAAAH3QAAB94AAAffAAAH4AAAB+EAAAfiAAAH4wAAB+QAAAflAAAH5gAAB+cAAAfoAAAH6QAAB+oAAAfrAAAH7AAAB+0AAAfuAAAH7wAAB/AAAAfxAAAH8gAAB/MAAAf0AAAH9QAAB/YAAAf3AAAH+AAAB/kAAAf6AAAH+wAAB/wAAAf9AAAH/gAAB/8AAAgAAAAIAQAACAIAAAgDAAAIBAAACAUAAAgGAAAIBwAACAgAAAgJAAAICgAACAsAAAgMAAAIDQAACA4AAAgPAAAIEAAACBEAAAgSAAAIEwAACBQAAAgVAAAIFgAACBcAAAgYAAAIGQAACBoAAAgbAAAIHAAACB0AAAgeAAAIHwAACCAAAAghAAAIIgAACCMAAAgkAAAIJQAACCYAAAgnAAAIKAAACCkAAAgqAAAIKwAACCwAAAgtAAAILgAACC8AAAgwAAAIMQAACDIAAAgzAAAINAAACDUAAAg2AAAINwAACDgAAAg5AAAIOgAACDsAAAg8AAAIPQAACD4AAAg/AAAIQAAACEEAAAhCAAAIQwAACEQAAAhFAAAIRgAACEcAAAhIAAAISQAACEoAAAhLAAAITAAACE0AAAhOAAAITwAACFAAAAhRAAAIUgAACFMAAAhUAAAIVQAACFYAAAhXAAAIWAAACFkAAAhaAAAIWwAACFwAAAhdAAAIXgAACF8AAAhgAAAIYQAACGIAAAhjAAAIZAAACGUAAAhmAAAIZwAACGgAAAhpAAAIagAACGsAAAhsAAAIbQAACG4AAAhvAAAIcAAACHEAAAhyAAAIcwAACHQAAAh1AAAIdgAACHcAAAh4AAAIeQAACHoAAAh7AAAIfAAACH0AAAh+AAAIfwAACIAAAAiBAAAIggAACIMAAAiEAAAIhQAACIYAAAiHAAAIiAAACIkAAAiKAAAIiwAACIwAAAiNAAAIjgAACI8AAAiQAAAIkQAACJIAAAiTAAAIlAAACJUAAAiWAAAIlwAACJgAAAiZAAAImgAACJsAAAicAAAInQAACJ4AAAifAAAIoAAACKEAAAiiAAAIowAACKQAAAilAAAIpgAACKcAAAioAAAIqQAACKoAAAirAAAIrAAACK0AAAiuAAAIrwAACLAAAAixAAAIsgAACLMAAAi0AAAItQAACLYAAAi3AAAIuAAACLkAAAi6AAAIuwAACLwAAAi9AAAIvgAACL8AAAjAAAAIwQAACMIAAAjDAAAIxAAACMUAAAjGAAAIxwAACMgAAAjJAAAIygAACMsAAAjMAAAIzQAACM4AAAjPAAAI0AAACNEAAAjSAAAI0wAACNQAAAjVAAAI1gAACNcAAAjYAAAI2QAACNoAAAjbAAAI3AAACN0AAAjeAAAI3wAACOAAAAjhAAAI4gAACOMAAAjkAAAI5QAACOYAAAjnAAAI6AAACOkAAAjqAAAI6wAACOwAAAjtAAAI7gAACO8AAAjwAAAI8QAACPIAAAjzAAAI9AAACPUAAAj2AAAI9wAACPgAAAj5AAAI+gAACPsAAAj8AAAI/QAACP4AAAj/AAAJAAAACQEAAAkCAAAJAwAACQQAAAkFAAAJBgAACQcAAAkIAAAJCQAACQoAAAkLAAAJDAAACQ0AAAkOAAAJDwAACRAAAAkRAAAJEgAACRMAAAkUAAAJFQAACRYAAAkXAAAJGAAACRkAAAkaAAAJGwAACRwAAAkdAAAJHgAACR8AAAkgAAAJIQAACSIAAAkjAAAJJAAACSUAAAkmAAAJJwAACSgAAAkpAAAJKgAACSsAAAksAAAJLQAACS4AAAkvAAAJMAAACTEAAAkyAAAJMwAACTQAAAk1AAAJNgAACTcAAAk4AAAJOQAACToAAAk7AAAJPAAACT0AAAk+AAAJPwAACUAAAAlBAAAJQgAACUMAAAlEAAAJRQAACUYAAAlHAAAJSAAACUkAAAlKAAAJSwAACUwAAAlNAAAJTgAACU8AAAlQAAAJUQAACVIAAAlTAAAJVAAACVUAAAlWAAAJVwAACVgAAAlZAAAJWgAACVsAAAlcAAAJXQAACV4AAAlfAAAJYAAACWEAAAliAAAJYwAACWQAAAllAAAJZgAACWcAAAloAAAJaQAACWoAAAlrAAAJbAAACW0AAAluAAAJbwAACXAAAAlxAAAJcgAACXMAAAl0AAAJdQAACXYAAAl3AAAJeAAACXkAAAl6AAAJewAACXwAAAl9AAAJfgAACX8AAAmAAAAJgQAACYIAAAmDAAAJhAAACYUAAAmGAAAJhwAACYgAAAmJAAAJigAACYsAAAmMAAAJjQAACY4AAAmPAAAJkAAACZEAAAmSAAAJkwAACZQAAAmVAAAJlgAACZcAAAmYAAAJmQAACZoAAAmbAAAJnAAACZ0AAAmeAAAJnwAACaAAAAmhAAAJogAACaMAAAmkAAAJpQAACaYAAAmnAAAJqAAACakAAAmqAAAJqwAACawAAAmtAAAJrgAACa8AAAmwAAAJsQAACbIAAAmzAAAJtAAACbUAAAm2AAAJtwAACbgAAAm5AAAJugAACbsAAAm8AAAJvQAACb4AAAm/AAAJwAAACcEAAAnCAAAJwwAACcQAAAnFAAAJxgAACccAAAnIAAAJyQAACcoAAAnLAAAJzAAACc0AAAnOAAAJzwAACdAAAAnRAAAJ0gAACdMAAAnUAAAJ1QAACdYAAAnXAAAJ2AAACdkAAAnaAAAJ2wAACdwAAAndAAAJ3gAACd8AAAngAAAJ4QAACeIAAAnjAAAJ5AAACeUAAAnmAAAJ5wAACegAAAnpAAAJ6gAACesAAAnsAAAJ7QAACe4AAAnvAAAJ8AAACfEAAAnyAAAJ8wAACfQAAAn1AAAJ9gAACfcAAAn4AAAJ+QAACfoAAAn7AAAJ/AAACf0AAAn+AAAJ/wAACgAAAAoBAAAKAgAACgMAAAoEAAAKBQAACgYAAAoHAAAKCAAACgkAAAoKAAAKCwAACgwAAAoNAAAKDgAACg8AAAoQAAAKEQAAChIAAAoTAAAKFAAAChUAAAoWAAAKFwAAChgAAAoZAAAKGgAAChsAAAocAAAKHQAACh4AAAofAAAKIAAACiEAAAoiAAAKIwAACiQAAAolAAAKJgAACicAAAooAAAKKQAACioAAAorAAAKLAAACi0AAAouAAAKLwAACjAAAAoxAAAKMgAACjMAAAo0AAAKNQAACjYAAAo3AAAKOAAACjkAAAo6AAAKOwAACjwAAAo9AAAKPgAACj8AAApAAAAKQQAACkIAAApDAAAKRAAACkUAAApGAAAKRwAACkgAAApJAAAKSgAACksAAApMAAAKTQAACk4AAApPAAAKUAAAClEAAApSAAAKUwAAClQAAApVAAAKVgAAClcAAApYAAAKWQAACloAAApbAAAKXAAACl0AAApeAAAKXwAACmAAAAphAAAKYgAACmMAAApkAAAKZQAACmYAAApnAAAKaAAACmkAAApqAAAKawAACmwAAAptAAAKbgAACm8AAApwAAAKcQAACnIAAApzAAAKdAAACnUAAAp2AAAKdwAACngAAAp5AAAKegAACnsAAAp8AAAKfQAACn4AAAp/AAAKgAAACoEAAAqCAAAKgwAACoQAAAqFAAAKhgAACocAAAqIAAAKiQAACooAAAqLAAAKjAAACo0AAAqOAAAKjwAACpAAAAqRAAAKkgAACpMAAAqUAAAKlQAACpYAAAqXAAAKmAAACpkAAAqaAAAKmwAACpwAAAqdAAAKngAACp8AAAqgAAAKoQAACqIAAAqjAAAKpAAACqUAAAqmAAAKpwAACqgAAAqpAAAKqgAACqsAAAqsAAAKrQAACq4AAAqvAAAKsAAACrEAAAqyAAAKswAACrQAAAq1AAAKtgAACrcAAAq4AAAKuQAACroAAAq7AAAKvAAACr0AAAq+AAAKvwAACsAAAArBAAAKwgAACsMAAArEAAAKxQAACsYAAArHAAAKyAAACskAAArKAAAKywAACswAAArNAAAKzgAACs8AAArQAAAK0QAACtIAAArTAAAK1AAACtUAAArWAAAK1wAACtgAAArZAAAK2gAACtsAAArcAAAK3QAACt4AAArfAAAK4AAACuEAAAriAAAK4wAACuQAAArlAAAK5gAACucAAAroAAAK6QAACuoAAArrAAAK7AAACu0AAAruAAAK7wAACvAAAArxAAAK8gAACvMAAAr0AAAK9QAACvYAAAr3AAAK+AAACvkAAAr6AAAK+wAACvwAAAr9AAAK/gAACv8AAAsAAAALAQAACwIAAAsDAAALBAAACwUAAAsGAAALBwAACwgAAAsJAAALCgAACwsAAAsMAAALDQAACw4AAAsPAAALEAAACxEAAAsSAAALEwAACxQAAAsVAAALFgAACxcAAAsYAAALGQAACxoAAAsbAAALHAAACx0AAAseAAALHwAACyAAAAshAAALIgAACyMAAAskAAALJQAACyYAAAsnAAALKAAACykAAAsqAAALKwAACywAAAstAAALLgAACy8AAAswAAALMQAACzIAAAszAAALNAAACzUAAAs2AAALNwAACzgAAAs5AAALOgAACzsAAAs8AAALPQAACz4AAAs/AAALQAAAC0EAAAtCAAALQwAAC0QAAAtFAAALRgAAC0cAAAtIAAALSQAAC0oAAAtLAAALTAAAC00AAAtOAAALTwAAC1AAAAtRAAALUgAAC1MAAAtUAAALVQAAC1YAAAtXAAALWAAAC1kAAAtaAAALWwAAC1wAAAtdAAALXgAAC18AAAtgAAALYQAAC2IAAAtjAAALZAAAC2UAAAtmAAALZwAAC2gAAAtpAAALagAAC2sAAAtsAAALbQAAC24AAAtvAAALcAAAC3EAAAtyAAALcwAAC3QAAAt1AAALdgAAC3cAAAt4AAALeQAAC3oAAAt7AAALfAAAC30AAAt+AAALfwAAC4AAAAuBAAALggAAC4MAAAuEAAALhQAAC4YAAAuHAAALiAAAC4kAAAuKAAALiwAAC4wAAAuNAAALjgAAC48AAAuQAAALkQAAC5IAAAuTAAALlAAAC5UAAAuWAAALlwAAC5gAAAuZAAALmgAAC5sAAAucAAALnQAAC54AAAufAAALoAAAC6EAAAuiAAALowAAC6QAAAulAAALpgAAC6cAAAuoAAALqQAAC6oAAAurAAALrAAAC60AAAuuAAALrwAAC7AAAAuxAAALsgAAC7MAAAu0AAALtQAAC7YAAAu3AAALuAAAC7kAAAu6AAALuwAAC7wAAAu9AAALvgAAC78AAAvAAAALwQAAC8IAAAvDAAALxAAAC8UAAAvGAAALxwAAC8gAAAvJAAALygAAC8sAAAvMAAALzQAAC84AAAvPAAAL0AAAC9EAAAvSAAAL0wAAC9QAAAvVAAAL1gAAC9cAAAvYAAAL2QAAC9oAAAvbAAAL3AAAC90AAAveAAAL3wAAC+AAAAvhAAAL4gAAC+MAAAvkAAAL5QAAC+YAAAvnAAAL6AAAC+kAAAvqAAAL6wAAC+wAAAvtAAAL7gAAC+8AAAvwAAAL8QAAC/IAAAvzAAAL9AAAC/UAAAv2AAAL9wAAC/gAAAv5AAAL+gAAC/sAAAv8AAAL/QAAC/4AAAv/AAAMAAAADAEAAAwCAAAMAwAADAQAAAwFAAAMBgAADAcAAAwIAAAMCQAADAoAAAwLAAAMDAAADA0AAAwOAAAMDwAADBAAAAwRAAAMEgAADBMAAAwUAAAMFQAADBYAAAwXAAAMGAAADBkAAAwaAAAMGwAADBwAAAwdAAAMHgAADB8AAAwgAAAMIQAADCIAAAwjAAAMJAAADCUAAAwmAAAMJwAADCgAAAwpAAAMKgAADCsAAAwsAAAMLQAADC4AAAwvAAAMMAAADDEAAAwyAAAMMwAADDQAAAw1AAAMNgAADDcAAAw4AAAMOQAADDoAAAw7AAAMPAAADD0AAAw+AAAMPwAADEAAAAxBAAAMQgAADEMAAAxEAAAMRQAADEYAAAxHAAAMSAAADEkAAAxKAAAMSwAADEwAAAxNAAAMTgAADE8AAAxQAAAMUQAADFIAAAxTAAAMVAAADFUAAAxWAAAMVwAADFgAAAxZAAAMWgAADFsAAAxcAAAMXQAADF4AAAxfAAAMYAAADGEAAAxiAAAMYwAADGQAAAxlAAAMZgAADGcAAAxoAAAMaQAADGoAAAxrAAAMbAAADG0AAAxuAAAMbwAADHAAAAxxAAAMcgAADHMAAAx0AAAMdQAADHYAAAx3AAAMeAAADHkAAAx6AAAMewAADHwAAAx9AAAMfgAADH8AAAyAAAAMgQAADIIAAAyDAAAMhAAADIUAAAyGAAAMhwAADIgAAAyJAAAMigAADIsAAAyMAAAMjQAADI4AAAyPAAAMkAAADJEAAAySAAAMkwAADJQAAAyVAAAMlgAADJcAAAyYAAAMmQAADJoAAAybAAAMnAAADJ0AAAyeAAAMnwAADKAAAAyhAAAMogAADKMAAAykAAAMpQAADKYAAAynAAAMqAAADKkAAAyqAAAMqwAADKwAAAytAAAMrgAADK8AAAywAAAMsQAADLIAAAyzAAAMtAAADLUAAAy2AAAMtwAADLgAAAy5AAAMugAADLsAAAy8AAAMvQAADL4AAAy/AAAMwAAADMEAAAzCAAAMwwAADMQAAAzFAAAMxgAADMcAAAzIAAAMyQAADMoAAAzLAAAMzAAADM0AAAzOAAAMzwAADNAAAAzRAAAM0gAADNMAAAzUAAAM1QAADNYAAAzXAAAM2AAADNkAAAzaAAAM2wAADNwAAAzdAAAM3gAADN8AAAzgAAAM4QAADOIAAAzjAAAM5AAADOUAAAzmAAAM5wAADOgAAAzpAAAM6gAADOsAAAzsAAAM7QAADO4AAAzvAAAM8AAADPEAAAzyAAAM8wAADPQAAAz1AAAM9gAADPcAAAz4AAAM+QAADPoAAAz7AAAM/AAADP0AAAz+AAAM/wAADQAAAA0BAAANAgAADQMAAA0EAAANBQAADQYAAA0HAAANCAAADQkAAA0KAAANCwAADQwAAA0NAAANDgAADQ8AAA0QAAANEQAADRIAAA0TAAANFAAADRUAAA0WAAANFwAADRgAAA0ZAAANGgAADRsAAA0cAAANHQAADR4AAA0fAAANIAAADSEAAA0iAAANIwAADSQAAA0lAAANJgAADScAAA0oAAANKQAADSoAAA0rAAANLAAADS0AAA0uAAANLwAADTAAAA0xAAANMgAADTMAAA00AAANNQAADTYAAA03AAANOAAADTkAAA06AAANOwAADTwAAA09AAANPgAADT8AAA1AAAANQQAADUIAAA1DAAANRAAADUUAAA1GAAANRwAADUgAAA1JAAANSgAADUsAAA1MAAANTQAADU4AAA1PAAANUAAADVEAAA1SAAANUwAADVQAAA1VAAANVgAADVcAAA1YAAANWQAADVoAAA1bAAANXAAADV0AAA1eAAANXwAADWAAAA1hAAANYgAADWMAAA1kAAANZQAADWYAAA1nAAANaAAADWkAAA1qAAANawAADWwAAA1tAAANbgAADW8AAA1wAAANcQAADXIAAA1zAAANdAAADXUAAA12AAANdwAADXgAAA15AAANegAADXsAAA18AAANfQAADX4AAA1/AAANgAAADYEAAA2CAAANgwAADYQAAA2FAAANhgAADYcAAA2IAAANiQAADYoAAA2LAAANjAAADY0AAA2OAAANjwAADZAAAA2RAAANkgAADZMAAA2UAAANlQAADZYAAA2XAAANmAAADZkAAA2aAAANmwAADZwAAA2dAAANngAADZ8AAA2gAAANoQAADaIAAA2jAAANpAAADaUAAA2mAAANpwAADagAAA2pAAANqgAADasAAA2sAAANrQAADa4AAA2vAAANsAAADbEAAA2yAAANswAADbQAAA21AAANtgAADbcAAA24AAANuQAADboAAA27AAANvAAADb0AAA2+AAANvwAADcAAAA3BAAANwgAADcMAAA3EAAANxQAADcYAAA3HAAANyAAADckAAA3KAAANywAADcwAAA3NAAANzgAADc8AAA3QAAAN0QAADdIAAA3TAAAN1AAADdUAAA3WAAAN1wAADdgAAA3ZAAAN2gAADdsAAA3cAAAN3QAADd4AAA3fAAAN4AAADeEAAA3iAAAN4wAADeQAAA3lAAAN5gAADecAAA3oAAAN6QAADeoAAA3rAAAN7AAADe0AAA3uAAAN7wAADfAAAA3xAAAN8gAADfMAAA30AAAN9QAADfYAAA33AAAN+AAADfkAAA36AAAN+wAADfwAAA39AAAN/gAADf8AAA4AAAAOAQAADgIAAA4DAAAOBAAADgUAAA4GAAAOBwAADggAAA4JAAAOCgAADgsAAA4MAAAODQAADg4AAA4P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AAAQswAAELQAABC1AAAQtgAAELcAABC4AAAQuQAAELoAABC7AAAQvAAAEL0AABC+AAAQvwAAEMAAABDBAAAQwgAAEMMAABDEAAAQxQAAEMYAABDHAAAQyAAAEMkAABDKAAAQywAAEMwAABDNAAAQzgAAEM8AABDQAAAQ0QAAENIAABDTAAAQ1AAAENUAABDWAAAQ1wAAENgAABDZAAAQ2gAAENsAABDcAAAQ3QAAEN4AABDfAAAQ4AAAEOEAABDiAAAQ4wAAEOQAABDlAAAQ5gAAEOcAABDoAAAQ6QAAEOoAABDrAAAQ7AAAEO0AABDuAAAQ7wAAEPAAABDxAAAQ8gAAEPMAABD0AAAQ9QAAEPYAABD3AAAQ+AAAEPkAABD6AAAQ+wAAEPwAABD9AAAQ/gAAEP8AABEAAAARAQAAEQIAABEDAAARBAAAEQUAABEGAAARBwAAEQgAABEJAAARCgAAEQsAABEMAAARDQAAEQ4AABEPAAAREAAAEREAABESAAAREwAAERQAABEVAAARFgAAERcAABEYAAARGQAAERoAABEbAAARHAAAER0AABEeAAARHwAAESAAABEhAAARIgAAESMAABEkAAARJQAAESYAABEnAAARKAAAESkAABEqAAARKwAAESwAABEtAAARLgAAES8AABEwAAARMQAAETIAABEzAAARNAAAETUAABE2AAARNwAAETgAABE5AAAROgAAETsAABE8AAARPQAAET4AABE/AAARQAAAEUEAABFCAAARQwAAEUQAABFFAAARRgAAEUcAABFIAAARSQAAEUoAABFLAAARTAAAEU0AABFOAAARTwAAEVAAABFRAAARUgAAEVMAABFUAAARVQAAEVYAABFXAAARWAAAEVkAABFaAAARWwAAEVwAABFdAAARXgAAEV8AABFgAAARYQAAEWIAABFjAAARZAAAEWUAABFmAAARZwAAEWgAABFpAAARagAAEWsAABFsAAARbQAAEW4AABFvAAARcAAAEXEAABFyAAARcwAAEXQAABF1AAARdgAAEXcAABF4AAAReQAAEXoAABF7AAARfAAAEX0AABF+AAARfwAAEYAAABGBAAARggAAEYMAABGEAAARhQAAEYYAABGHAAARiAAAEYkAABGKAAARiwAAEYwAABGNAAARjgAAEY8AABGQAAARkQAAEZIAABGTAAARlAAAEZUAABGWAAARlwAAEZgAABGZAAARmgAAEZsAABGcAAARnQAAEZ4AABGfAAARoAAAEaEAABGiAAARowAAEaQAABGlAAARpgAAEacAABGoAAARqQAAEaoAABGrAAARrAAAEa0AABGuAAARrwAAEbAAABGxAAARsgAAEbMAABG0AAARtQAAEbYAABG3AAARuAAAEbkAABG6AAARuwAAEbwAABG9AAARvgAAEb8AABHAAAARwQAAEcIAABHDAAARxAAAEcUAABHGAAARxwAAEcgAABHJAAARygAAEcsAABHMAAARzQAAEc4AABHPAAAR0AAAEdEAABHSAAAR0wAAEdQAABHVAAAR1gAAEdcAABHYAAAR2QAAEdoAABHbAAAR3AAAEd0AABHeAAAR3wAAEeAAABHhAAAR4gAAEeMAABHkAAAR5QAAEeYAABHnAAAR6AAAEekAABHqAAAR6wAAEewAABHtAAAR7gAAEe8AABHwAAAR8QAAEfIAABHzAAAR9AAAEfUAABH2AAAR9wAAEfgAABH5AAAR+gAAEfsAABH8AAAR/QAAEf4AABH/AAASAAAAEgEAABICAAASAwAAEgQAABIFAAASBgAAEgcAABIIAAASCQAAEgoAABILAAASDAAAEg0AABIOAAASDwAAEhAAABIRAAASEgAAEhMAABIUAAASFQAAEhYAABIXAAASGAAAEhkAABIaAAASGwAAEhwAABIdAAASHgAAEh8AABIgAAASIQAAEiIAABIjAAASJAAAEiUAABImAAASJwAAEigAABIpAAASKgAAEisAABIsAAASLQAAEi4AABIvAAASMAAAEjEAABIyAAASMwAAEjQAABI1AAASNgAAEjcAABI4AAASOQAAEjoAABI7AAASPAAAEj0AABI+AAASPwAAEkAAABJBAAASQgAAEkMAABJEAAASRQAAEkYAABJHAAASSAAAEkkAABJKAAASSwAAEkwAABJNAAASTgAAEk8AABJQAAASUQAAElIAABJTAAASVAAAElUAABJWAAASVwAAElgAABJZAAASWgAAElsAABJcAAASXQAAEl4AABJfAAASYAAAEmEAABJiAAASYwAAEmQAABJlAAASZgAAEmcAABJoAAASaQAAEmoAABJrAAASbAAAEm0AABJuAAASbwAAEnAAABJxAAAScgAAEnMAABJ0AAASdQAAEnYAABJ3AAASeAAAEnkAABJ6AAASewAAEnwAABJ9AAASfgAAEn8AABKAAAASgQAAEoIAABKDAAAShAAAEoUAABKGAAAShwAAEogAABKJAAASigAAEosAABKMAAASjQAAEo4AABKPAAASkAAAEpEAABKSAAASkwAAEpQAABKVAAASlgAAEpcAABKYAAASmQAAEpoAABKbAAASnAAAEp0AABKeAAASnwAAEqAAABKhAAASogAAEqMAABKkAAASpQAAEqYAABKnAAASqAAAEqkAABKqAAASqwAAEqwAABKtAAASrgAAEq8AABKwAAASsQAAErIAABKzAAAStAAAErUAABK2AAAStwAAErgAABK5AAASugAAErsAABK8AAASvQAAEr4AABK/AAASwAAAEsEAABLCAAASwwAAEsQAABLFAAASxgAAEscAABLIAAASyQAAEsoAABLLAAASzAAAEs0AABLOAAASzwAAEtAAABLRAAAS0gAAEtMAABLUAAAS1QAAEtYAABLXAAAS2AAAEtkAABLaAAAS2wAAEtwAABLdAAAS3gAAEt8AABLgAAAS4QAAEuIAABLjAAAS5AAAEuUAABLmAAAS5wAAEugAABLpAAAS6gAAEusAABLsAAAS7QAAEu4AABLvAAAS8AAAEvEAABLyAAAS8wAAEvQAABL1AAAS9gAAEvcAABL4AAAS+QAAEvoAABL7AAAS/AAAEv0AABL+AAAS/wAAEwAAABMBAAATAgAAEwMAABMEAAATBQAAEwYAABMHAAATCAAAEwkAABMKAAATCwAAEwwAABMNAAATDgAAEw8AABMQAAATEQAAExIAABMTAAATFAAAExUAABMWAAATFwAAExgAABMZAAATGgAAExsAABMcAAATHQAAEx4AABMfAAATIAAAEyEAABMiAAATIwAAEyQAABMlAAATJgAAEycAABMoAAATKQAAEyoAABMrAAATLAAAEy0AABMuAAATLwAAEzAAABMxAAATMgAAEzMAABM0AAATNQAAEzYAABM3AAATOAAAEzkAABM6AAATOwAAEzwAABM9AAATPgAAEz8AABNAAAATQQAAE0IAABNDAAATRAAAE0UAABNGAAATRwAAE0gAABNJAAATSgAAE0sAABNMAAATTQAAE04AABNPAAATUAAAE1EAABNSAAATUwAAE1QAABNVAAATVgAAE1cAABNYAAATWQAAE1oAABNbAAATXAAAE10AABNeAAATXwAAE2AAABNhAAATYgAAE2MAABNkAAATZQAAE2YAABNnAAATaAAAE2kAABNqAAATawAAE2wAABNtAAATbgAAE28AABNwAAATcQAAE3IAABNzAAATdAAAE3UAABN2AAATdwAAE3gAABN5AAATegAAE3sAABN8AAATfQAAE34AABN/AAATgAAAE4EAABOCAAATgwAAE4QAABOFAAAThgAAE4cAABOIAAATiQAAE4oAABOLAAATjAAAE40AABOOAAATjwAAE5AAABORAAATkgAAE5MAABOUAAATlQAAE5YAABOXAAATmAAAE5kAABOaAAATmwAAE5wAABOdAAATngAAE58AABOgAAAToQAAE6IAABOjAAATpAAAE6UAABOmAAATpwAAE6gAABOpAAATqgAAE6sAABOsAAATrQAAE64AABOvAAATsAAAE7EAABOyAAATswAAE7QAABO1AAATtgAAE7cAABO4AAATuQAAE7oAABO7AAATvAAAE70AABO+AAATvwAAE8AAABPBAAATwgAAE8MAABPEAAATxQAAE8YAABPHAAATyAAAE8kAABPKAAATywAAE8wAABPNAAATzgAAE88AABPQAAAT0QAAE9IAABPTAAAT1AAAE9UAABPWAAAT1wAAE9gAABPZAAAT2gAAE9sAABPcAAAT3QAAE94AABPfAAAT4AAAE+EAABPiAAAT4wAAE+QAABPlAAAT5gAAE+cAABPoAAAT6QAAE+oAABPrAAAT7AAAE+0AABPuAAAT7wAAE/AAABPxAAAT8gAAE/MAABP0AAAT9QAAE/YAABP3AAAT+AAAE/kAABP6AAAT+wAAE/wAABP9AAAT/gAAE/8AABQAAAAUAQAAFAIAABQDAAAUBAAAFAUAABQGAAAUBwAAFAgAABQJAAAUCgAAFAsAABQMAAAUDQAAFA4AABQPAAAUEAAAFBEAABQSAAAUEwAAFBQAABQVAAAUFgAAFBcAABQYAAAUGQAAFBoAABQbAAAUHAAAFB0AABQeAAAUHwAAFCAAABQhAAAUIgAAFCMAABQkAAAUJQAAFCYAABQnAAAUKAAAFCkAABQqAAAUKwAAFCwAABQtAAAULgAAFC8AABQwAAAUMQAAFDIAABQzAAAUNAAAFDUAABQ2AAAUNwAAFDgAABQ5AAAUOgAAFDsAABQ8AAAUPQAAFD4AABQ/AAAUQAAAFEEAABRCAAAUQwAAFEQAABRFAAAURgAAFEcAABRIAAAUSQAAFEoAABRLAAAUTAAAFE0AABROAAAUTwAAFFAAABRRAAAUUgAAFFMAABRUAAAUVQAAFFYAABRXAAAUWAAAFFkAABRaAAAUWwAAFFwAABRdAAAUXgAAFF8AABRgAAAUYQAAFGIAABRjAAAUZAAAFGUAABRmAAAUZwAAFGgAABRpAAAUagAAFGsAABRsAAAUbQAAFG4AABRvAAAUcAAAFHEAABRyAAAUcwAAFHQAABR1AAAUdgAAFHcAABR4AAAUeQAAFHoAABR7AAAUfAAAFH0AABR+AAAUfwAAFIAAABSBAAAUggAAFIMAABSEAAAUhQAAFIYAABSHAAAUiAAAFIkAABSKAAAUiwAAFIwAABSNAAAUjgAAFI8AABSQAAAUkQAAFJIAABSTAAAUlAAAFJUAABSWAAAUlwAAFJgAABSZAAAUmgAAFJsAABScAAAUnQAAFJ4AABSfAAAUoAAAFKEAABSiAAAUowAAFKQAABSlAAAUpgAAFKcAABSoAAAUqQAAFKoAABSrAAAUrAAAFK0AABSuAAAUrwAAFLAAABSxAAAUsgAAFLMAABS0AAAUtQAAFLYAABS3AAAUuAAAFLkAABS6AAAUuwAAFLwAABS9AAAUvgAAFL8AABTAAAAUwQAAFMIAABTDAAAUxAAAFMUAABTGAAAUxwAAFMgAABTJAAAUygAAFMsAABTMAAAUzQAAFM4AABTPAAAU0AAAFNEAABTSAAAU0wAAFNQAABTVAAAU1gAAFNcAABTYAAAU2QAAFNoAABTbAAAU3AAAFN0AABTeAAAU3wAAFOAAABThAAAU4gAAFOMAABTkAAAU5QAAFOYAABTnAAAU6AAAFOkAABTqAAAU6wAAFOwAABTtAAAU7gAAFO8AABTwAAAU8QAAFPIAABTzAAAU9AAAFPUAABT2AAAU9wAAFPgAABT5AAAU+gAAFPsAABT8AAAU/QAAFP4AABT/AAAVAAAAFQEAABUCAAAVAwAAFQQAABUFAAAVBgAAFQcAABUIAAAVCQAAFQoAABULAAAVDAAAFQ0AABUOAAAVDwAAFRAAABURAAAVEgAAFRMAABUUAAAVFQAAFRYAABUXAAAVGAAAFRkAABUaAAAVGwAAFRwAABUdAAAVHgAAFR8AABUgAAAVIQAAFSIAABUjAAAVJAAAFSUAABUmAAAVJwAAFSgAABUpAAAVKgAAFSsAABUsAAAVLQAAFS4AABUvAAAVMAAAFTEAABUyAAAVMwAAFTQAABU1AAAVNgAAFTcAABU4AAAVOQAAFToAABU7AAAVPAAAFT0AABU+AAAVPwAAFUAAABVBAAAVQgAAFUMAABVEAAAVRQAAFUYAABVHAAAVSAAAFUkAABVKAAAVSwAAFUwAABVNAAAVTgAAFU8AABVQAAAVUQAAFVIAABVTAAAVVAAAFVUAABVWAAAVVwAAFVgAABVZAAAVWgAAFVsAABVcAAAVXQAAFV4AABVfAAAVYAAAFWEAABViAAAVYwAAFWQAABVlAAAVZgAAFWcAABVoAAAVaQAAFWoAABVrAAAVbAAAFW0AABVuAAAVbwAAFXAAABVxAAAVcgAAFXMAABV0AAAVdQAAFXYAABV3AAAVeAAAFXkAABV6AAAVewAAFXwAABV9AAAVfgAAFX8AABWAAAAVgQAAFYIAABWDAAAVhAAAFYUAABWGAAAVhwAAFYgAABWJAAAVigAAFYsAABWMAAAVjQAAFY4AABWPAAAVkAAAFZEAABWSAAAVkwAAFZQAABWVAAAVlgAAFZcAABWYAAAVmQAAFZoAABWbAAAVnAAAFZ0AABWeAAAVnwAAFaAAABWhAAAVogAAFaMAABWkAAAVpQAAFaYAABWnAAAVqAAAFakAABWqAAAVqwAAFawAABWtAAAVrgAAFa8AABWwAAAVsQAAFbIAABWzAAAVtAAAFbUAABW2AAAVtwAAFbgAABW5AAAVugAAFbsAABW8AAAVvQAAFb4AABW/AAAVwAAAFcEAABXCAAAVwwAAFcQAABXFAAAVxgAAFccAABXIAAAVyQAAFcoAABXLAAAVzAAAFc0AABXOAAAVzwAAFdAAABXRAAAV0gAAFdMAABXUAAAV1QAAFdYAABXXAAAV2AAAFdkAABXaAAAV2wAAFdwAABXdAAAV3gAAFd8AABXgAAAV4QAAFeIAABXjAAAV5AAAFeUAABXmAAAV5wAAFegAABXpAAAV6gAAFesAABXsAAAV7QAAFe4AABXvAAAV8AAAFfEAABXyAAAV8wAAFfQAABX1AAAV9gAAFfcAABX4AAAV+QAAFfoAABX7AAAV/AAAFf0AABX+AAAV/wAAFgAAABYBAAAWAgAAFgMAABYEAAAWBQAAFgYAABYHAAAWCAAAFgkAABYKAAAWCwAAFgwAABYNAAAWDgAAFg8AABYQAAAWEQAAFhIAABYTAAAWFAAAFhUAABYWAAAWFwAAFhgAABYZAAAWGgAAFhsAABYcAAAWHQAAFh4AABYfAAAWIAAAFiEAABYiAAAWIwAAFiQAABYlAAAWJgAAFicAABYoAAAWKQAAFioAABYrAAAWLAAAFi0AABYuAAAWLwAAFjAAABYxAAAWMgAAFjMAABY0AAAWNQAAFjYAABY3AAAWOAAAFjkAABY6AAAWOwAAFjwAABY9AAAWPgAAFj8AABZAAAAWQQAAFkIAABZDAAAWRAAAFkUAABZGAAAWRwAAFkgAABZJAAAWSgAAFksAABZMAAAWTQAAFk4AABZPAAAWUAAAFlEAABZSAAAWUwAAFlQAABZVAAAWVgAAFlcAABZYAAAWWQAAFloAABZbAAAWXAAAFl0AABZeAAAWXwAAFmAAABZhAAAWYgAAFmMAABZkAAAWZQAAFmYAABZnAAAWaAAAFmkAABZqAAAWawAAFmwAABZtAAAWbgAAFm8AABZwAAAWcQAAFnIAABZzAAAWdAAAFnUAABZ2AAAWdwAAFngAABZ5AAAWegAAFnsAABZ8AAAWfQAAFn4AABZ/AAAWgAAAFoEAABaCAAAWgwAAFoQAABaFAAAWhgAAFocAABaIAAAWiQAAFooAABaLAAAWjAAAFo0AABaOAAAWjwAAFpAAABaRAAAWkgAAFpMAABaUAAAWlQAAFpYAABaXAAAWmAAAFpkAABaaAAAWmwAAFpwAABadAAAWngAAFp8AABagAAAWoQAAFqIAABajAAAWpAAAFqUAABamAAAWpwAAFqgAABapAAAWqgAAFqsAABasAAAWrQAAFq4AABavAAAWsAAAFrEAABayAAAWswAAFrQAABa1AAAWtgAAFrcAABa4AAAWuQAAFroAABa7AAAWvAAAFr0AABa+AAAWvwAAFsAAABbBAAAWwgAAFsMAABbEAAAWxQAAFsYAABbHAAAWyAAAFskAABbKAAAWywAAFswAABbNAAAWzgAAFs8AABbQAAAW0QAAFtIAABbTAAAW1AAAFtUAABbWAAAW1wAAFtgAABbZAAAW2gAAFtsAABbcAAAW3QAAFt4AABbfAAAW4AAAFuEAABbiAAAW4wAAFuQAABblAAAW5gAAFucAABboAAAW6QAAFuoAABbrAAAW7AAAFu0AABbuAAAW7wAAFvAAABbxAAAW8gAAFvMAABb0AAAW9QAAFvYAABb3AAAW+AAAFvkAABb6AAAW+wAAFvwAABb9AAAW/gAAFv8AABcAAAAXAQAAFwIAABcDAAAXBAAAFwUAABcGAAAXBwAAFwgAABcJAAAXCgAAFwsAABcMAAAXDQAAFw4AABcPAAAXEAAAFxEAABcSAAAXEwAAFxQAABcVAAAXFgAAFxcAABcYAAAXGQAAFxoAABcbAAAXHAAAFx0AABceAAAXHwAAFyAAABchAAAXIgAAFyMAABckAAAXJQAAFyYAABcnAAAXKAAAFykAABcqAAAXKwAAFywAABctAAAXLgAAFy8AABcwAAAXMQAAFzIAABczAAAXNAAAFzUAABc2AAAXNwAAFzgAABc5AAAXOgAAFzsAABc8AAAXPQAAFz4AABc/AAAXQAAAF0EAABdCAAAXQwAAF0QAABdFAAAXRgAAF0cAABdIAAAXSQAAF0oAABdLAAAXTAAAF00AABdOAAAXTwAAF1AAABdRAAAXUgAAF1MAABdUAAAXVQAAF1YAABdXAAAXWAAAF1kAABdaAAAXWwAAF1wAABddAAAXXgAAF18AABdgAAAXYQAAF2IAABdjAAAXZAAAF2UAABdmAAAXZwAAF2gAABdpAAAXagAAF2sAABdsAAAXbQAAF24AABdvAAAXcAAAF3EAABdyAAAXcwAAF3QAABd1AAAXdgAAF3cAABd4AAAXeQAAF3oAABd7AAAXfAAAF30AABd+AAAXfwAAF4AAABeBAAAXggAAF4MAABeEAAAXhQAAF4YAABeHAAAXiAAAF4kAABeKAAAXiwAAF4wAABeNAAAXjgAAF48AABeQAAAXkQAAF5IAABeTAAAXlAAAF5UAABeWAAAXlwAAF5gAABeZAAAXmgAAF5sAABecAAAXnQAAF54AABefAAAXoAAAF6EAABeiAAAXowAAF6QAABelAAAXpgAAF6cAABeoAAAXqQAAF6oAABerAAAXrAAAF60AABeuAAAXrwAAF7AAABexAAAXsgAAF7MAABe0AAAXtQAAF7YAABe3AAAXuAAAF7kAABe6AAAXuwAAF7wAABe9AAAXvgAAF78AABfAAAAXwQAAF8IAABfDAAAXxAAAF8UAABfGAAAXxwAAF8gAABfJAAAXygAAF8sAABfMAAAXzQAAF84AABfPAAAX0AAAF9EAABfSAAAX0wAAF9QAABfVAAAX1gAAF9cAABfYAAAX2QAAF9oAABfbAAAX3AAAF90AABfeAAAX3wAAF+AAABfhAAAX4gAAF+MAABfkAAAX5QAAF+YAABfnAAAX6AAAF+kAABfqAAAX6wAAF+wAABftAAAX7gAAF+8AABfwAAAX8QAAF/IAABfzAAAX9AAAF/UAABf2AAAX9wAAF/gAABf5AAAX+gAAF/sAABf8AAAX/QAAF/4AABf/AAAYAAAAGAEAABgCAAAYAwAAGAQAABgFAAAYBgAAGAcAABgIAAAYCQAAGAoAABgLAAAYDAAAGA0AABgOAAAYDwAAGBAAABgRAAAYEgAAGBMAABgUAAAYFQAAGBYAABgXAAAYGAAAGBkAABgaAAAYGwAAGBwAABgdAAAYHgAAGB8AABggAAAYIQAAGCIAABgjAAAYJAAAGCUAABgmAAAYJwAAGCgAABgpAAAYKgAAGCsAABgsAAAYLQAAGC4AABgvAAAYMAAAGDEAABgyAAAYMwAAGDQAABg1AAAYNgAAGDcAABg4AAAYOQAAGDoAABg7AAAYPAAAGD0AABg+AAAYPwAAGEAAABhBAAAYQgAAGEMAABhEAAAYRQAAGEYAABhHAAAYSAAAGEkAABhKAAAYSwAAGEwAABhNAAAYTgAAGE8AABhQAAAYUQAAGFIAABhTAAAYVAAAGFUAABhWAAAYVwAAGFgAABhZAAAYWgAAGFsAABhcAAAYXQAAGF4AABhfAAAYYAAAGGEAABhiAAAYYwAAGGQAABhlAAAYZgAAGGcAABhoAAAYaQAAGGoAABhrAAAYbAAAGG0AABhuAAAYbwAAGHAAABhxAAAYcgAAGHMAABh0AAAYdQAAGHYAABh3AAAYeAAAGHkAABh6AAAYewAAGHwAABh9AAAYfgAAGH8AABiAAAAYgQAAGIIAABiDAAAYhAAAGIUAABiGAAAYhwAAGIgAABiJAAAYigAAGIsAABiMAAAYjQAAGI4AABiPAAAYkAAAGJEAABiSAAAYkwAAGJQAABiVAAAYlgAAGJcAABiYAAAYmQAAGJoAABibAAAYnAAAGJ0AABieAAAYnwAAGKAAABihAAAYogAAGKMAABikAAAYpQAAGKYAABinAAAYqAAAGKkAABiqAAAYqwAAGKwAABitAAAYrgAAGK8AABiwAAAYsQAAGLIAABizAAAYtAAAGLUAABi2AAAYtwAAGLgAABi5AAAYugAAGLsAABi8AAAYvQAAGL4AABi/AAAYwAAAGMEAABjCAAAYwwAAGMQAABjFAAAYxgAAGMcAABjIAAAYyQAAGMoAABjLAAAYzAAAGM0AABjOAAAYzwAAGNAAABjRAAAY0gAAGNMAABjUAAAY1QAAGNYAABjXAAAY2AAAGNkAABjaAAAY2wAAGNwAABjdAAAY3gAAGN8AABjgAAAY4QAAGOIAABjjAAAY5AAAGOUAABjmAAAY5wAAGOgAABjpAAAY6gAAGOsAABjsAAAY7QAAGO4AABjvAAAY8AAAGPEAABjyAAAY8wAAGPQAABj1AAAY9gAAGPcAABj4AAAY+QAAGPoAABj7AAAY/AAAGP0AABj+AAAY/wAAGQAAABkBAAAZAgAAGQMAABkEAAAZBQAAGQYAABkHAAAZCAAAGQkAABkKAAAZCwAAGQwAABkNAAAZDgAAGQ8AABkQAAAZEQAAGRIAABkTAAAZFAAAGRUAABkWAAAZFwAAGRgAABkZAAAZGgAAGRsAABkcAAAZHQAAGR4AABkfAAAZIAAAGSEAABkiAAAZIwAAGSQAABklAAAZJgAAGScAABkoAAAZKQAAGSoAABkrAAAZLAAAGS0AABkuAAAZLwAAGTAAABkxAAAZMgAAGTMAABk0AAAZNQAAGTYAABk3AAAZOAAAGTkAABk6AAAZOwAAGTwAABk9AAAZPgAAGT8AABlAAAAZQQAAGUIAABlDAAAZRAAAGUUAABlGAAAZRwAAGUgAABlJAAAZSgAAGUsAABlMAAAZTQAAGU4AABlPAAAZUAAAGVEAABlSAAAZUwAAGVQAABlVAAAZVgAAGVcAABlYAAAZWQAAGVoAABlbAAAZXAAAGV0AABleAAAZXwAAGWAAABlhAAAZYgAAGWMAABlkAAAZZQAAGWYAABlnAAAZaAAAGWkAABlqAAAZawAAGWwAABltAAAZbgAAGW8AABlwAAAZcQAAGXIAABlzAAAZdAAAGXUAABl2AAAZdwAAGXgAABl5AAAZegAAGXsAABl8AAAZfQAAGX4AABl/AAAZgAAAGYEAABmCAAAZgwAAGYQAABmFAAAZhgAAGYcAABmIAAAZiQAAGYoAABmLAAAZjAAAGY0AABmOAAAZjwAAGZAAABmRAAAZkgAAGZMAABmUAAAZlQAAGZYAABmXAAAZmAAAGZkAABmaAAAZmwAAGZwAABmdAAAZngAAGZ8AABmgAAAZoQAAGaIAABmjAAAZpAAAGaUAABmmAAAZpwAAGagAABmpAAAZqgAAGasAABmsAAAZrQAAGa4AABmvAAAZsAAAGbEAABmyAAAZswAAGbQAABm1AAAZtgAAGbcAABm4AAAZuQAAGboAABm7AAAZvAAAGb0AABm+AAAZvwAAGcAAABnBAAAZwgAAGcMAABnEAAAZxQAAGcYAABnHAAAZyAAAGckAABnKAAAZywAAGcwAABnNAAAZzgAAGc8AABnQAAAZ0QAAGdIAABnTAAAZ1AAAGdUAABnWAAAZ1wAAGdgAABnZAAAZ2gAAGdsAABncAAAZ3QAAGd4AABnfAAAZ4AAAGeEAABniAAAZ4wAAGeQAABnlAAAZ5gAAGecAABnoAAAZ6QAAGeoAABnrAAAZ7AAAGe0AABnuAAAZ7wAAGfAAABnxAAAZ8gAAGfMAABn0AAAZ9QAAGfYAABn3AAAZ+AAAGfkAABn6AAAZ+wAAGfwAABn9AAAZ/gAAGf8AABoAAAAaAQAAGgIAABoDAAAaBAAAGgUAABoGAAAaBwAAGggAABoJAAAaCgAAGgsAABoMAAAaDQAAGg4AABoPAAAaEAAAGhEAABoSAAAaEwAAGhQAABoVAAAaFgAAGhcAABoYAAAaGQAAGhoAABobAAAaHAAAGh0AABoeAAAaHwAAGiAAABohAAAaIgAAGiMAABokAAAaJQAAGiYAABonAAAaKAAAGikAABoqAAAaKwAAGiwAABotAAAaLgAAGi8AABowAAAaMQAAGjIAABozAAAaNAAAGjUAABo2AAAaNwAAGjgAABo5AAAaOgAAGjsAABo8AAAaPQAAGj4AABo/AAAaQAAAGkEAABpCAAAaQwAAGkQAABpFAAAaRgAAGkcAABpIAAAaSQAAGkoAABpLAAAaTAAAGk0AABpOAAAaTwAAGlAAABpRAAAaUgAAGlMAABpUAAAaVQAAGlYAABpXAAAaWAAAGlkAABpaAAAaWwAAGlwAABpdAAAaXgAAGl8AABpgAAAaYQAAGmIAABpjAAAaZAAAGmUAABpmAAAaZwAAGmgAABppAAAaagAAGmsAABpsAAAabQAAGm4AABpvAAAacAAAGnEAABpyAAAacwAAGnQAABp1AAAadgAAGncAABp4AAAaeQAAGnoAABp7AAAafAAAGn0AABp+AAAafwAAGoAAABqBAAAaggAAGoMAABqEAAAahQAAGoYAABqHAAAaiAAAGokAABqKAAAaiwAAGowAABqNAAAajgAAGo8AABqQAAAakQAAGpIAABqTAAAalAAAGpUAABqWAAAalwAAGpgAABqZAAAamgAAGpsAABqcAAAanQAAGp4AABqfAAAaoAAAGqEAABqiAAAaowAAGqQAABqlAAAapgAAGqcAABqoAAAaqQAAGqoAABqrAAAarAAAGq0AABquAAAarwAAGrAAABqxAAAasgAAGrMAABq0AAAatQAAGrYAABq3AAAauAAAGrkAABq6AAAauwAAGrwAABq9AAAavgAAGr8AABrAAAAawQAAGsIAABrDAAAaxAAAGsUAABrGAAAaxwAAGsgAABrJAAAaygAAGssAABrMAAAazQAAGs4AABrPAAAa0AAAGtEAABrSAAAa0wAAGtQAABrVAAAa1gAAGtcAABrYAAAa2QAAGtoAABrbAAAa3AAAGt0AABreAAAa3wAAGuAAABrhAAAa4gAAGuMAABrkAAAa5QAAGuYAABrnAAAa6AAAGukAABrqAAAa6wAAGuwAABrtAAAa7gAAGu8AABrwAAAa8QAAGvIAABrzAAAa9AAAGvUAABr2AAAa9wAAGvgAABr5AAAa+gAAGvsAABr8AAAa/QAAGv4AABr/AAAbAAAAGwEAABsCAAAbAwAAGwQAABsFAAAbBgAAGwcAABsIAAAbCQAAGwoAABsLAAAbDAAAGw0AABsOAAAbDwAAGxAAABsRAAAbEgAAGxMAABsUAAAbFQAAGxYAABsXAAAbGAAAGxkAABsaAAAbGwAAGxwAABsdAAAbHgAAGx8AABsgAAAbIQAAGyIAABsjAAAbJAAAGyUAABsmAAAbJwAAGygAABspAAAbKgAAGysAABssAAAbLQAAGy4AABsvAAAbMAAAGzEAABsyAAAbMwAAGzQAABs1AAAbNgAAGzcAABs4AAAbOQAAGzoAABs7AAAbPAAAGz0AABs+AAAbPwAAG0AAABtBAAAbQgAAG0MAABtEAAAbRQAAG0YAABtHAAAbSAAAG0kAABtKAAAbSwAAG0wAABtNAAAbTgAAG08AABtQAAAbUQAAG1IAABtTAAAbVAAAG1UAABtWAAAbVwAAG1gAABtZAAAbWgAAG1sAABtcAAAbXQAAG14AABtfAAAbYAAAG2EAABtiAAAbYwAAG2QAABtlAAAbZgAAG2cAABtoAAAbaQAAG2oAABtrAAAbbAAAG20AABtuAAAbbwAAG3AAABtxAAAbcgAAG3MAABt0AAAbdQAAG3YAABt3AAAbeAAAG3kAABt6AAAbewAAG3wAABt9AAAbfgAAG38AABuAAAAbgQAAG4IAABuDAAAbhAAAG4UAABuGAAAbhwAAG4gAABuJAAAbigAAG4sAABuMAAAbjQAAG44AABuPAAAbkAAAG5EAABuSAAAbkwAAG5QAABuVAAAblgAAG5cAABuYAAAbmQAAG5oAABubAAAbnAAAG50AABueAAAbnwAAG6AAABuhAAAbogAAG6MAABukAAAbpQAAG6YAABunAAAbqAAAG6kAABuqAAAbqwAAG6wAAButAAAbrgAAG68AABuwAAAbsQAAG7IAABuzAAAbtAAAG7UAABu2AAAbtwAAG7gAABu5AAAbugAAG7sAABu8AAAbvQAAG74AABu/AAAbwAAAG8EAABvCAAAbwwAAG8QAABvFAAAbxgAAG8cAABvIAAAbyQAAG8oAABvLAAAbzAAAG80AABvOAAAbzwAAG9AAABvRAAAb0gAAG9MAABvUAAAb1QAAG9YAABvXAAAb2AAAG9kAABvaAAAb2wAAG9wAABvdAAAb3gAAG98AABvgAAAb4QAAG+IAABvjAAAb5AAAG+UAABvmAAAb5wAAG+gAABvpAAAb6gAAG+sAABvsAAAb7QAAG+4AABvvAAAb8AAAG/EAABvyAAAb8wAAG/QAABv1AAAb9gAAG/cAABv4AAAb+QAAG/oAABv7AAAb/AAAG/0AABv+AAAb/wAAHAAAABwBAAAcAgAAHAMAABwEAAAcBQAAHAYAABwHAAAcCAAAHAkAABwKAAAcCwAAHAwAABwNAAAcDgAAHA8AABwQAAAcEQAAHBIAABwTAAAcFAAAHBUAABwWAAAcFwAAHBgAABwZAAAcGgAAHBsAABwcAAAcHQAAHB4AABwfAAAcIAAAHCEAABwiAAAcIwAAHCQAABwlAAAcJgAAHCcAABwoAAAcKQAAHCoAABwrAAAcLAAAHC0AABwuAAAcLwAAHDAAABwxAAAcMgAAHDMAABw0AAAcNQAAHDYAABw3AAAcOAAAHDkAABw6AAAcOwAAHDwAABw9AAAcPgAAHD8AABxAAAAcQQAAHEIAABxDAAAcRAAAHEUAABxGAAAcRwAAHEgAABxJAAAcSgAAHEsAABxMAAAcTQAAHE4AABxPAAAcUAAAHFEAABxSAAAcUwAAHFQAABxVAAAcVgAAHFcAABxYAAAcWQAAHFoAABxbAAAcXAAAHF0AABxeAAAcXwAAHGAAABxhAAAcYgAAHGMAABxkAAAcZQAAHGYAABxnAAAcaAAAHGkAABxqAAAcawAAHGwAABxtAAAcbgAAHG8AABxwAAAccQAAHHIAABxzAAAcdAAAHHUAABx2AAAcdwAAHHgAABx5AAAcegAAHHsAABx8AAAcfQAAHH4AABx/AAAcgAAAHIEAAByCAAAcgwAAHIQAAByFAAAchgAAHIcAAByIAAAciQAAHIoAAByLAAAcjAAAHI0AAByOAAAcjwAAHJAAAByRAAAckgAAHJMAAByUAAAclQAAHJYAAByXAAAcmAAAHJkAAByaAAAcmwAAHJwAABydAAAcngAAHJ8AABygAAAcoQAAHKIAAByjAAAcpAAAHKUAABymAAAcpwAAHKgAABypAAAcqgAAHKsAABysAAAcrQAAHK4AAByvAAAcsAAAHLEAAByyAAAcswAAHLQAABy1AAActgAAHLcAABy4AAAcuQAAHLoAABy7AAAcvAAAHL0AABy+AAAcvwAAHMAAABzBAAAcwgAAHMMAABzEAAAcxQAAHMYAABzHAAAcyAAAHMkAABzKAAAcywAAHMwAABzNAAAczgAAHM8AABzQAAAc0QAAHNIAABzTAAAc1AAAHNUAABzWAAAc1wAAHNgAABzZAAAc2gAAHNsAABzcAAAc3QAAHN4AABzfAAAc4AAAHOEAABziAAAc4wAAHOQAABzlAAAc5gAAHOcAABzoAAAc6QAAHOoAABzrAAAc7AAAHO0AABzuAAAc7wAAHPAAABzxAAAc8gAAHPMAABz0AAAc9QAAHPYAABz3AAAc+AAAHPkAABz6AAAc+wAAHPwAABz9AAAc/gAAHP8AAB0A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AAAiRwAAIkgAACJJAAAiSgAAIksAACJMAAAiTQAAIk4AACJPAAAiUAAAIlEAACJSAAAiUwAAIlQAACJVAAAiVgAAIlcAACJYAAAiWQAAIloAACJbAAAiXAAAIl0AACJeAAAiXwAAImAAACJhAAAiYgAAImMAACJkAAAiZQAAImYAACJnAAAiaAAAImkAACJqAAAiawAAImwAACJtAAAibgAAIm8AACJwAAAicQAAInIAACJzAAAidAAAInUAACJ2AAAidwAAIngAACJ5AAAiegAAInsAACJ8AAAifQAAIn4AACJ/AAAigAAAIoEAACKCAAAigwAAIoQAACKFAAAihgAAIocAACKIAAAiiQAAIooAACKLAAAijAAAIo0AACKOAAAijwAAIpAAACKRAAAikgAAIpMAACKUAAAilQAAIpYAACKXAAAimAAAIpkAACKaAAAimwAAIpwAACKdAAAingAAIp8AACKgAAAioQAAIqIAACKjAAAipAAAIqUAACKmAAAipwAAIqgAACKpAAAiqgAAIqsAACKsAAAirQAAIq4AACKvAAAisAAAIrEAACKyAAAiswAAIrQAACK1AAAitgAAIrcAACK4AAAiuQAAIroAACK7AAAivAAAIr0AACK+AAAivwAAIsAAACLBAAAiwgAAIsMAACLEAAAixQAAIsYAACLHAAAiyAAAIskAACLKAAAiywAAIswAACLNAAAizgAAIs8AACLQAAAi0QAAItIAACLTAAAi1AAAItUAACLWAAAi1wAAItgAACLZAAAi2gAAItsAACLcAAAi3QAAIt4AACLfAAAi4AAAIuEAACLiAAAi4wAAIuQAACLlAAAi5gAAIucAACLoAAAi6QAAIuoAACLrAAAi7AAAIu0AACLuAAAi7wAAIvAAACLxAAAi8gAAIvMAACL0AAAi9QAAIvYAACL3AAAi+AAAIvkAACL6AAAi+wAAIvwAACL9AAAi/gAAIv8AACMAAAAjAQAAIwIAACMDAAAjBAAAIwUAACMGAAAjBwAAIwgAACMJAAAjCgAAIwsAACMMAAAjDQAAIw4AACMPAAAjEAAAIxEAACMSAAAjEwAAIxQAACMVAAAjFgAAIxcAACMYAAAjGQAAIxoAACMbAAAjHAAAIx0AACMeAAAjHwAAIyAAACMhAAAjIgAAIyMAACMkAAAjJQAAIyYAACMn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AAAk6gAAJOsAACTsAAAk7QAAJO4AACTvAAAk8AAAJPEAACTyAAAk8wAAJPQAACT1AAAk9gAAJPcAACT4AAAk+QAAJPoAACT7AAAk/AAAJP0AACT+AAAk/wAAJQAAACUBAAAlAgAAJQMAACUEAAAlBQAAJQYAACUHAAAlCAAAJQkAACUKAAAlCwAAJQwAACUNAAAlDgAAJQ8AACUQAAAlEQAAJRIAACUTAAAlFAAAJRUAACUWAAAlFwAAJRgAACUZAAAlGgAAJRsAACUcAAAlHQAAJR4AACUfAAAlIAAAJSEAACUiAAAlIwAAJSQAACUlAAAlJgAAJScAACUoAAAlKQAAJSoAACUrAAAlLAAAJS0AACUuAAAlLwAAJTAAACUxAAAlMgAAJTMAACU0AAAlNQAAJTYAACU3AAAlOAAAJTkAACU6AAAlOwAAJTwAACU9AAAlPgAAJT8AACVAAAAlQQAAJUIAACVDAAAlRAAAJUUAACVGAAAlRwAAJUgAACVJAAAlSgAAJUsAACVMAAAlTQAAJU4AACVPAAAlUAAAJVEAACVSAAAlUwAAJVQAACVVAAAlVgAAJVcAACVYAAAlWQAAJVoAACVbAAAlXAAAJV0AACVeAAAlXwAAJWAAACVhAAAlYgAAJWMAACVkAAAlZQAAJWYAACVnAAAlaAAAJWkAACVqAAAlawAAJWwAACVtAAAlbgAAJW8AACVwAAAlcQAAJXIAACVzAAAldAAAJXUAACV2AAAldwAAJXgAACV5AAAlegAAJXsAACV8AAAlfQAAJX4AACV/AAAlgAAAJYEAACWCAAAlgwAAJYQAACWFAAAlhgAAJYcAACWIAAAliQAAJYoAACWLAAAljAAAJY0AACWOAAAljwAAJZAAACWRAAAlkgAAJZMAACWUAAAllQAAJZYAACWXAAAlmAAAJZkAACWaAAAlmwAAJZwAACWdAAAlngAAJZ8AACWgAAAloQAAJaIAACWjAAAlpAAAJaUAACWmAAAlpwAAJagAACWpAAAlqgAAJasAACWsAAAlrQAAJa4AACWvAAAlsAAAJbEAACWyAAAlswAAJbQAACW1AAAltgAAJbcAACW4AAAluQAAJboAACW7AAAlvAAAJb0AACW+AAAlvwAAJcAAACXBAAAlwgAAJcMAACXEAAAlxQAAJcYAACXHAAAlyAAAJckAACXKAAAlywAAJcwAACXNAAAlzgAAJc8AACXQAAAl0QAAJdIAACXTAAAl1AAAJdUAACXWAAAl1wAAJdgAACXZAAAl2gAAJdsAACXcAAAl3QAAJd4AACXfAAAl4AAAJeEAACXiAAAl4wAAJeQAACXlAAAl5gAAJecAACXoAAAl6QAAJeoAACXrAAAl7AAAJe0AACXuAAAl7wAAJfAAACXxAAAl8gAAJfMAACX0AAAl9QAAJfYAACX3AAAl+AAAJfkAACX6AAAl+wAAJfwAACX9AAAl/gAAJf8AACYAAAAmAQAAJgIAACYDAAAmBAAAJgUAACYGAAAmBwAAJggAACYJAAAmCgAAJgsAACYMAAAmDQAAJg4AACYPAAAmEAAAJhEAACYSAAAmEwAAJhQAACYVAAAmFgAAJhcAACYYAAAmGQAAJhoAACYbAAAmHAAAJh0AACYeAAAmHwAAJiAAACYhAAAmIgAAJiMAACYkAAAmJQAAJiYAACYnAAAmKAAAJikAACYqAAAmKwAAJiwAACYtAAAmLgAAJi8AACYwAAAmMQAAJjIAACYzAAAmNAAAJjUAACY2AAAmNwAAJjgAACY5AAAmOgAAJjsAACY8AAAmPQAAJj4AACY/AAAmQAAAJkEAACZCAAAmQwAAJkQAACZFAAAmRgAAJkcAACZIAAAmSQAAJkoAACZLAAAmTAAAJk0AACZOAAAmTwAAJlAAACZRAAAmUgAAJlMAACZUAAAmVQAAJlYAACZXAAAmWAAAJlkAACZaAAAmWwAAJlwAACZdAAAmXgAAJl8AACZgAAAmYQAAJmIAACZjAAAmZAAAJmUAACZmAAAmZwAAJmgAACZpAAAmagAAJmsAACZsAAAmbQAAJm4AACZvAAAmcAAAJnEAACZyAAAmcwAAJnQAACZ1AAAmdgAAJncAACZ4AAAmeQAAJnoAACZ7AAAmfAAAJn0AACZ+AAAmfwAAJoAAACaBAAAmggAAJoMAACaEAAAmhQAAJoYAACaHAAAmiAAAJokAACaKAAAmiwAAJowAACaNAAAmjgAAJo8AACaQAAAmkQAAJpIAACaTAAAmlAAAJpUAACaWAAAmlwAAJpgAACaZAAAmmgAAJpsAACacAAAmnQAAJp4AACafAAAmoAAAJqEAACaiAAAmowAAJqQAACalAAAmpgAAJqcAACaoAAAmqQAAJqoAACarAAAmrAAAJq0AACauAAAmrwAAJrAAACaxAAAmsgAAJrMAACa0AAAmtQAAJrYAACa3AAAmuAAAJrkAACa6AAAmuwAAJrwAACa9AAAmvgAAJr8AACbAAAAmwQAAJsIAACbDAAAmxAAAJsUAACbGAAAmxwAAJsgAACbJAAAmygAAJssAACbMAAAmzQAAJs4AACbPAAAm0AAAJtEAACbSAAAm0wAAJtQAACbVAAAm1gAAJtcAACbYAAAm2QAAJtoAACbbAAAm3AAAJt0AACbeAAAm3wAAJuAAACbhAAAm4gAAJuMAACbkAAAm5QAAJuYAACbnAAAm6AAAJukAACbqAAAm6wAAJuwAACbtAAAm7gAAJu8AACbwAAAm8QAAJvIAACbzAAAm9AAAJvUAACb2AAAm9wAAJvgAACb5AAAm+gAAJvsAACb8AAAm/QAAJv4AACb/AAAnAAAAJwEAACcCAAAnAwAAJwQAACcFAAAnBgAAJwcAACcIAAAnCQAAJwoAACcLAAAnDAAAJw0AACcOAAAnDwAAJxAAACcRAAAnEgAAJxMAACcUAAAnFQAAJxYAACcXAAAnGAAAJxkAACcaAAAnGwAAJxwAACcdAAAnHgAAJx8AACcgAAAnIQAAJyIAACcjAAAnJAAAJyUAACcmAAAnJwAAJygAACcpAAAnKgAAJysAACcsAAAnLQAAJy4AACcvAAAnMAAAJzEAACcyAAAnMwAAJzQAACc1AAAnNgAAJzcAACc4AAAnOQAAJzoAACc7AAAnPAAAJz0AACc+AAAnPwAAJ0AAACdBAAAnQgAAJ0MAACdEAAAnRQAAJ0YAACdHAAAnSAAAJ0kAACdKAAAnSwAAJ0wAACdNAAAnTgAAJ08AACdQAAAnUQAAJ1IAACdTAAAnVAAAJ1UAACdWAAAnVwAAJ1gAACdZAAAnWgAAJ1sAACdcAAAnXQAAJ14AACdfAAAnYAAAJ2EAACdiAAAnYwAAJ2QAACdlAAAnZgAAJ2cAACdoAAAnaQAAJ2oAACdrAAAnbAAAJ20AACduAAAnbwAAJ3AAACdxAAAncgAAJ3MAACd0AAAndQAAJ3YAACd3AAAneAAAJ3kAACd6AAAnewAAJ3wAACd9AAAnfgAAJ38AACeAAAAngQAAJ4IAACeDAAAnhAAAJ4UAACeGAAAnhwAAJ4gAACeJAAAnigAAJ4sAACeMAAAnjQAAJ44AACePAAAnkAAAJ5EAACeSAAAnkwAAJ5QAACeVAAAnlgAAJ5cAACeYAAAnmQAAJ5oAACebAAAnnAAAJ50AACeeAAAnnwAAJ6AAACehAAAnogAAJ6MAACekAAAnpQAAJ6YAACenAAAnqAAAJ6kAACeqAAAnqwAAJ6wAACetAAAnrgAAJ68AACewAAAnsQAAJ7IAACezAAAntAAAJ7UAACe2AAAntwAAJ7gAACe5AAAnugAAJ7sAACe8AAAnvQAAJ74AACe/AAAnwAAAJ8EAACfCAAAnwwAAJ8QAACfFAAAnxgAAJ8cAACfIAAAnyQAAJ8oAACfLAAAnzAAAJ80AACfOAAAnzwAAJ9AAACfRAAAn0gAAJ9MAACfUAAAn1QAAJ9YAACfXAAAn2AAAJ9kAACfaAAAn2wAAJ9wAACfdAAAn3gAAJ98AACfgAAAn4QAAJ+IAACfjAAAn5AAAJ+UAACfmAAAn5wAAJ+gAACfpAAAn6gAAJ+sAACfsAAAn7QAAJ+4AACfvAAAn8AAAJ/EAACfyAAAn8wAAJ/QAACf1AAAn9gAAJ/cAACf4AAAn+QAAJ/oAACf7AAAn/AAAJ/0AACf+AAAn/wAAKAAAACgBAAAoAgAAKAMAACgEAAAoBQAAKAYAACgHAAAoCAAAKAkAACgKAAAoCwAAKAwAACgNAAAoDgAAKA8AACgQAAAoEQAAKBIAACgTAAAoFAAAKBUAACgWAAAoFwAAKBgAACgZAAAoGgAAKBsAACgcAAAoHQAAKB4AACgfAAAoIAAAKCEAACgiAAAoIwAAKCQAACglAAAoJgAAKCcAACgoAAAoKQAAKCoAACgrAAAoLAAAKC0AACguAAAoLwAAKDAAACgxAAAoMgAAKDMAACg0AAAoNQAAKDYAACg3AAAoOAAAKDkAACg6AAAoOwAAKDwAACg9AAAoPgAAKD8AAChAAAAoQQAAKEIAAChDAAAoRAAAKEUAAChGAAAoRwAAKEgAAChJAAAoSgAAKEsAAChMAAAoTQAAKE4AAChPAAAoUAAAKFEAAChSAAAoUwAAKFQAAChVAAAoVgAAKFcAAChYAAAoWQAAKFoAAChbAAAoXAAAKF0AACheAAAoXwAAKGAAAChhAAAoYgAAKGMAAChkAAAoZQAAKGYAAChnAAAoaAAAKGkAAChqAAAoawAAKGwAAChtAAAobgAAKG8AAChwAAAocQAAKHIAAChzAAAodAAAKHUAACh2AAAodwAAKHgAACh5AAAoegAAKHsAACh8AAAofQAAKH4AACh/AAAogAAAKIEAACiCAAAogwAAKIQAACiFAAAohgAAKIcAACiIAAAoiQAAKIoAACiLAAAojAAAKI0AACiOAAAojwAAKJAAACiRAAAokgAAKJMAACiUAAAolQAAKJYAACiXAAAomAAAKJkAACiaAAAomwAAKJwAACidAAAongAAKJ8AACigAAAooQAAKKIAACijAAAopAAAKKUAACimAAAopwAAKKgAACipAAAoqgAAKKsAACisAAAorQAAKK4AACivAAAosAAAKLEAACiyAAAoswAAKLQAACi1AAAotgAAKLcAACi4AAAouQAAKLoAACi7AAAovAAAKL0AACi+AAAovwAAKMAAACjBAAAowgAAKMMAACjEAAAoxQAAKMYAACjHAAAoyAAAKMkAACjKAAAoywAAKMwAACjNAAAozgAAKM8AACjQAAAo0QAAKNIAACjTAAAo1AAAKNUAACjWAAAo1wAAKNgAACjZAAAo2gAAKNsAACjcAAAo3QAAKN4AACjfAAAo4AAAKOEAACjiAAAo4wAAKOQAACjlAAAo5gAAKOcAACjoAAAo6QAAKOoAACjrAAAo7AAAKO0AACjuAAAo7wAAKPAAACjxAAAo8gAAKPMAACj0AAAo9QAAKPYAACj3AAAo+AAAKPkAACj6AAAo+wAAKPwAACj9AAAo/gAAKP8AACkAAAApAQAAKQIAACkDAAApBAAAKQUAACkGAAApBwAAKQgAACkJAAApCgAAKQsAACkMAAApDQAAKQ4AACkPAAApEAAAKREAACkSAAApEwAAKRQAACkVAAApFgAAKRcAACkYAAApGQAAKRoAACkbAAApHAAAKR0AACkeAAApHwAAKSAAACkhAAApIgAAKSMAACkkAAApJQAAKSYAACknAAApKAAAKSkAACkqAAApKwAAKSwAACktAAApLgAAKS8AACkwAAApMQAAKTIAACkzAAApNAAAKTUAACk2AAApNwAAKTgAACk5AAApOgAAKTsAACk8AAApPQAAKT4AACk/AAApQAAAKUEAAClCAAApQwAAKUQAAClFAAApRgAAKUcAAClIAAApSQAAKUoAAClLAAApTAAAKU0AAClOAAApTwAAKVAAAClRAAApUgAAKVMAAClUAAApVQAAKVYAAClXAAApWAAAKVkAAClaAAApWwAAKVwAACldAAApXgAAKV8AAClgAAApYQAAKWIAACljAAApZAAAKWUAAClmAAApZwAAKWgAAClpAAApagAAKWsAAClsAAApbQAAKW4AAClvAAApcAAAKXEAAClyAAApcwAAKXQAACl1AAApdgAAKXcAACl4AAApeQAAKXoAACl7AAApfAAAKX0AACl+AAApfwAAKYAAACmBAAApggAAKYMAACmEAAAphQAAKYYAACmHAAApiAAAKYkAACmKAAApiwAAKYwAACmNAAApjgAAKY8AACmQAAApkQAAKZIAACmTAAAplAAAKZUAACmWAAAplwAAKZgAACmZAAApmgAAKZsAACmcAAApnQAAKZ4AACmfAAApoAAAKaEAACmiAAApowAAKaQAACmlAAAppgAAKacAACmoAAApqQAAKaoAACmrAAAprAAAKa0AACmuAAAprwAAKbAAACmxAAApsgAAKbMAACm0AAAptQAAKbYAACm3AAApuAAAKbkAACm6AAApuwAAKbwAACm9AAApvgAAKb8AACnAAAApwQAAKcIAACnDAAApxAAAKcUAACnGAAApxwAAKcgAACnJAAApygAAKcsAACnMAAApzQAAKc4AACnPAAAp0AAAKdEAACnSAAAp0wAAKdQAACnVAAAp1gAAKdcAACnYAAAp2QAAKdoAACnbAAAp3AAAKd0AACneAAAp3wAAKeAAACnhAAAp4gAAKeMAACnkAAAp5QAAKeYAACnnAAAp6AAAKekAACnqAAAp6wAAKewAACntAAAp7gAAKe8AACnwAAAp8QAAKfIAACnzAAAp9AAAKfUAACn2AAAp9wAAKfgAACn5AAAp+gAAKfsAACn8AAAp/QAAKf4AACn/AAAqAAAAKgEAACoCAAAqAwAAKgQAACoFAAAqBgAAKgcAACoIAAAqCQAAKgoAACoLAAAqDAAAKg0AACoOAAAqDwAAKhAAACoRAAAqEgAAKhMAACoUAAAqFQAAKhYAACoXAAAqGAAAKhkAACoaAAAqGwAAKhwAACodAAAqHgAAKh8AACogAAAqIQAAKiIAACojAAAqJAAAKiUAAComAAAqJwAAKigAACopAAAqKgAAKisAACosAAAqLQAAKi4AACovAAAqMAAAKjEAACoyAAAqMwAAKjQAACo1AAAqNgAAKjcAACo4AAAqOQAAKjoAACo7AAAqPAAAKj0AACo+AAAqPwAAKkAAACpBAAAqQgAAKkMAACpEAAAqRQAAKkYAACpHAAAqSAAAKkkAACpKAAAqSwAAKkwAACpNAAAqTgAAKk8AACpQAAAqUQAAKlIAACpTAAAqVAAAKlUAACpWAAAqVwAAKlgAACpZAAAqWgAAKlsAACpcAAAqXQAAKl4AACpfAAAqYAAAKmEAACpiAAAqYwAAKmQAACplAAAqZgAAKmcAACpoAAAqaQAAKmoAACprAAAqbAAAKm0AACpuAAAqbwAAKnAAACpxAAAqcgAAKnMAACp0AAAqdQAAKnYAACp3AAAqeAAAKnkAACp6AAAqewAAKnwAACp9AAAqfgAAKn8AACqAAAAqgQAAKoIAACqDAAAqhAAAKoUAACqGAAAqhwAAKogAACqJAAAqigAAKosAACqMAAAqjQAAKo4AACqPAAAqkAAAKpEAACqSAAAqkwAAKpQAACqVAAAqlgAAKpcAACqYAAAqmQAAKpoAACqbAAAqnAAAKp0AACqeAAAqnwAAKqAAACqhAAAqogAAKqMAACqkAAAqpQAAKqYAACqnAAAqqAAAKqkAACqqAAAqqwAAKqwAACqtAAAqrgAAKq8AACqwAAAqsQAAKrIAACqzAAAqtAAAKrUAACq2AAAqtwAAKrgAACq5AAAqugAAKrsAACq8AAAqvQAAKr4AACq/AAAqwAAAKsEAACrCAAAqwwAAKsQAACrFAAAqxgAAKscAACrIAAAqyQAAKsoAACrLAAAqzAAAKs0AACrOAAAqzwAAKtAAACrRAAAq0gAAKtMAACrUAAAq1QAAKtYAACrXAAAq2AAAKtkAACraAAAq2wAAKtwAACrdAAAq3gAAKt8AACrgAAAq4QAAKuIAACrjAAAq5AAAKuUAACrmAAAq5wAAKugAACrpAAAq6gAAKusAACrsAAAq7QAAKu4AACrvAAAq8AAAKvEAACryAAAq8wAAKvQAACr1AAAq9gAAKvcAACr4AAAq+QAAKvoAACr7AAAq/AAAKv0AACr+AAAq/wAAKwAAACsBAAArAgAAKwMAACsEAAArBQAAKwYAACsHAAArCAAAKwkAACsKAAArCwAAKwwAACsNAAArDgAAKw8AACsQAAArEQAAKxIAACsTAAArFAAAKxUAACsWAAArFwAAKxgAACsZAAArGgAAKxsAACscAAArHQAAKx4AACsfAAArIAAAKyEAACsiAAArIwAAKyQAACslAAArJgAAKycAACsoAAArKQAAKyoAACsrAAArLAAAKy0AACsuAAArLwAAKzAAACsxAAArMgAAKzMAACs0AAArNQAAKzYAACs3AAArOAAAKzkAACs6AAArOwAAKzwAACs9AAArPgAAKz8AACtAAAArQQAAK0IAACtDAAArRAAAK0UAACtGAAArRwAAK0gAACtJAAArSgAAK0sAACtMAAArTQAAK04AACtPAAArUAAAK1EAACtSAAArUwAAK1QAACtVAAArVgAAK1cAACtYAAArWQAAK1oAACtbAAArXAAAK10AACteAAArXwAAK2AAACthAAArYgAAK2MAACtkAAArZQAAK2YAACtnAAAraAAAK2kAACtqAAArawAAK2wAACttAAArbgAAK28AACtwAAArcQAAK3IAACtzAAArdAAAK3UAACt2AAArdwAAK3gAACt5AAAregAAK3sAACt8AAArfQAAK34AACt/AAArgAAAK4EAACuCAAArgwAAK4QAACuFAAArhgAAK4cAACuIAAAriQAAK4oAACuLAAArjAAAK40AACuOAAArjwAAK5AAACuRAAArkgAAK5MAACuUAAArlQAAK5YAACuXAAArmAAAK5kAACuaAAArmwAAK5wAACudAAArngAAK58AACugAAAroQAAK6IAACujAAArpAAAK6UAACumAAArpwAAK6gAACupAAArqgAAK6sAACusAAArrQAAK64AACuvAAArsAAAK7EAACuyAAArswAAK7QAACu1AAArtgAAK7cAACu4AAAruQAAK7oAACu7AAArvAAAK70AACu+AAArvwAAK8AAACvBAAArwgAAK8MAACvEAAArxQAAK8YAACvHAAAryAAAK8kAACvKAAArywAAK8wAACvNAAArzgAAK88AACvQAAAr0QAAK9IAACvTAAAr1AAAK9UAACvWAAAr1wAAK9gAACvZAAAr2gAAK9sAACvcAAAr3QAAK94AACvfAAAr4AAAK+EAACviAAAr4wAAK+QAACvlAAAr5gAAK+cAACvoAAAr6QAAK+oAACvrAAAr7AAAK+0AACvuAAAr7wAAK/AAACvxAAAr8gAAK/MAACv0AAAr9QAAK/YAACv3AAAr+AAAK/kAACv6AAAr+wAAK/wAACv9AAAr/gAAK/8AACwAAAAsAQAALAIAACwDAAAsBAAALAUAACwGAAAsBwAALAgAACwJAAAsCgAALAsAACwMAAAsDQAALA4AACwPAAAsEAAALBEAACwSAAAsEwAALBQAACwVAAAsFgAALBcAACwYAAAsGQAALBoAACwbAAAsHAAALB0AACweAAAsHwAALCAAACwhAAAsIgAALCMAACwkAAAsJQAALCYAACwnAAAsKAAALCkAACwqAAAsKwAALCwAACwtAAAsLgAALC8AACwwAAAsMQAALDIAACwzAAAsNAAALDUAACw2AAAsNwAALDgAACw5AAAsOgAALDsAACw8AAAsPQAALD4AACw/AAAsQAAALEEAACxCAAAsQwAALEQAACxFAAAsRgAALEcAACxIAAAsSQAALEoAACxLAAAsTAAALE0AACxOAAAsTwAALFAAACxRAAAsUgAALFMAACxUAAAsVQAALFYAACxXAAAsWAAALFkAACxaAAAsWwAALFwAACxdAAAsXgAALF8AACxgAAAsYQAALGIAACxjAAAsZAAALGUAACxmAAAsZwAALGgAACxpAAAsagAALGsAACxsAAAsbQAALG4AACxvAAAscAAALHEAACxyAAAscwAALHQAACx1AAAsdgAALHcAACx4AAAseQAALHoAACx7AAAsfAAALH0AACx+AAAsfwAALIAAACyBAAAsggAALIMAACyEAAAshQAALIYAACyHAAAsiAAALIkAACyKAAAsiwAALIwAACyNAAAsjgAALI8AACyQAAAskQAALJIAACyTAAAslAAALJUAACyWAAAslwAALJgAACyZAAAsmgAALJsAACycAAAsnQAALJ4AACyfAAAsoAAALKEAACyiAAAsowAALKQAACylAAAspgAALKcAACyoAAAsqQAALKoAACyrAAAsrAAALK0AACyuAAAsrwAALLAAACyxAAAssgAALLMAACy0AAAstQAALLYAACy3AAAsuAAALLkAACy6AAAsuwAALLwAACy9AAAsvgAALL8AACzAAAAswQAALMIAACzDAAAsxAAALMUAACzGAAAsxwAALMgAACzJAAAsygAALMsAACzMAAAszQAALM4AACzPAAAs0AAALNEAACzSAAAs0wAALNQAACzVAAAs1gAALNcAACzYAAAs2QAALNoAACzbAAAs3AAALN0AACzeAAAs3wAALOAAACzhAAAs4gAALOMAACzkAAAs5QAALOYAACznAAAs6AAALOkAACzqAAAs6wAALOwAACztAAAs7gAALO8AACzwAAAs8QAALPIAACzzAAAs9AAALPUAACz2AAAs9wAALPgAACz5AAAs+gAALPsAACz8AAAs/QAALP4AACz/AAAtAAAALQEAAC0CAAAtAwAALQQAAC0FAAAtBgAALQcAAC0IAAAtCQAALQoAAC0LAAAtDAAALQ0AAC0OAAAtDwAALRAAAC0RAAAtEgAALRMAAC0UAAAtFQAALRYAAC0XAAAtGAAALRkAAC0aAAAtGwAALRwAAC0dAAAtHgAALR8AAC0gAAAtIQAALSIAAC0jAAAtJAAALSUAAC0mAAAtJwAALSgAAC0pAAAtKgAALSsAAC0sAAAtLQAALS4AAC0vAAAtMAAALTEAAC0yAAAtMwAALTQAAC01AAAtNgAALTcAAC04AAAtOQAALToAAC07AAAtPAAALT0AAC0+AAAtPwAALUAAAC1BAAAtQgAALUMAAC1EAAAtRQAALUYAAC1HAAAtSAAALUkAAC1KAAAtSwAALUwAAC1NAAAtTgAALU8AAC1QAAAtUQAALVIAAC1TAAAtVAAALVUAAC1WAAAtVwAALVgAAC1ZAAAtWgAALVsAAC1cAAAtXQAALV4AAC1fAAAtYAAALWEAAC1iAAAtYwAALWQAAC1lAAAtZgAALWcAAC1oAAAtaQAALWoAAC1rAAAtbAAALW0AAC1uAAAtbwAALXAAAC1xAAAtcgAALXMAAC10AAAtdQAALXYAAC13AAAteAAALXkAAC16AAAtewAALXwAAC19AAAtfgAALX8AAC2AAAAtgQAALYIAAC2DAAAthAAALYUAAC2GAAAthwAALYgAAC2JAAAtigAALYsAAC2MAAAtjQAALY4AAC2PAAAtkAAALZEAAC2SAAAtkwAALZQAAC2VAAAtlgAALZcAAC2YAAAtmQAALZoAAC2bAAAtnAAALZ0AAC2eAAAtnwAALaAAAC2hAAAtogAALaMAAC2kAAAtpQAALaYAAC2nAAAtqAAALakAAC2qAAAtqwAALawAAC2tAAAtrgAALa8AAC2wAAAtsQAALbIAAC2zAAAttAAALbUAAC22AAAttwAALbgAAC25AAAtugAALbsAAC28AAAtvQAALb4AAC2/AAAtwAAALcEAAC3CAAAtwwAALcQAAC3FAAAtxgAALccAAC3IAAAtyQAALcoAAC3LAAAtzAAALc0AAC3OAAAtzwAALdAAAC3RAAAt0gAALdMAAC3UAAAt1QAALdYAAC3XAAAt2AAALdkAAC3aAAAt2wAALdwAAC3dAAAt3gAALd8AAC3gAAAt4QAALeIAAC3jAAAt5AAALeUAAC3mAAAt5wAALegAAC3pAAAt6gAALesAAC3sAAAt7QAALe4AAC3vAAAt8AAALfEAAC3yAAAt8wAALfQAAC31AAAt9gAALfcAAC34AAAt+QAALfoAAC37AAAt/AAALf0AAC3+AAAt/wAALgAAAC4BAAAuAgAALgMAAC4EAAAuBQAALgYAAC4HAAAuCAAALgkAAC4KAAAuCwAALgwAAC4NAAAuDgAALg8AAC4QAAAuEQAALhIAAC4TAAAuFAAALhUAAC4WAAAuFwAALhgAAC4ZAAAuGgAALhsAAC4cAAAuHQAALh4AAC4fAAAuIAAALiEAAC4iAAAuIwAALiQAAC4lAAAuJgAALicAAC4oAAAuKQAALioAAC4rAAAuLAAALi0AAC4uAAAuLwAALjAAAC4xAAAuMgAALjMAAC40AAAuNQAALjYAAC43AAAuOAAALjkAAC46AAAuOwAALjwAAC49AAAuPgAALj8AAC5AAAAuQQAALkIAAC5DAAAuRAAALkUAAC5GAAAuRwAALkgAAC5JAAAuSgAALksAAC5MAAAuTQAALk4AAC5PAAAuUAAALlEAAC5SAAAuUwAALlQAAC5VAAAuVgAALlcAAC5YAAAuWQAALloAAC5bAAAuXAAALl0AAC5eAAAuXwAALmAAAC5hAAAuYgAALmMAAC5kAAAuZQAALmYAAC5nAAAuaAAALmkAAC5qAAAuawAALmwAAC5tAAAubgAALm8AAC5wAAAucQAALnIAAC5zAAAudAAALnUAAC52AAAudwAALngAAC55AAAuegAALnsAAC58AAAufQAALn4AAC5/AAAugAAALoEAAC6CAAAugwAALoQAAC6FAAAuhgAALocAAC6IAAAuiQAALooAAC6LAAAujAAALo0AAC6OAAAujwAALpAAAC6RAAAukgAALpMAAC6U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AAAz2wAAM9wAADPdAAAz3gAAM98AADPgAAAz4QAAM+IAADPjAAAz5AAAM+UAADPmAAAz5wAAM+gAADPpAAAz6gAAM+sAADPsAAAz7QAAM+4AADPvAAAz8AAAM/EAADPyAAAz8wAAM/QAADP1AAAz9gAAM/cAADP4AAAz+QAAM/oAADP7AAAz/AAAM/0AADP+AAAz/wAANAAAADQBAAA0AgAANAMAADQEAAA0BQAANAYAADQHAAA0CAAANAkAADQKAAA0CwAANAwAADQNAAA0DgAANA8AADQQAAA0EQAANBIAADQTAAA0FAAANBUAADQWAAA0FwAANBgAADQZAAA0GgAANBsAADQcAAA0HQAANB4AADQfAAA0IAAANCEAADQiAAA0IwAANCQAADQlAAA0JgAANCcAADQoAAA0KQAANCoAADQrAAA0LAAANC0AADQuAAA0LwAANDAAADQxAAA0MgAANDMAADQ0AAA0NQAANDYAADQ3AAA0OAAANDkAADQ6AAA0OwAANDwAADQ9AAA0PgAAND8AADRAAAA0QQAANEIAADRDAAA0RAAANEUAADRGAAA0RwAANEgAADRJAAA0SgAANEsAADRMAAA0TQAANE4AADRPAAA0UAAANFEAADRSAAA0UwAANFQAADRVAAA0VgAANFcAADRYAAA0WQAANFoAADRbAAA0XAAANF0AADReAAA0XwAANGAAADRhAAA0YgAANGMAADRkAAA0ZQAANGYAADRnAAA0aAAANGkAADRqAAA0awAANGwAADRtAAA0bgAANG8AADRwAAA0cQAANHIAADRzAAA0dAAANHUAADR2AAA0dwAANHgAADR5AAA0egAANHsAADR8AAA0fQAANH4AADR/AAA0gAAANIEAADSCAAA0gwAANIQAADSFAAA0hgAANIcAADSIAAA0iQAANIoAADSLAAA0jAAANI0AADSOAAA0jwAANJAAADSRAAA0kgAANJMAADSUAAA0lQAANJYAADSXAAA0mAAANJkAADSaAAA0mwAANJwAADSdAAA0ngAANJ8AADSgAAA0oQAANKIAADSjAAA0pAAANKUAADSmAAA0pwAANKgAADSpAAA0qgAANKsAADSsAAA0rQAANK4AADSvAAA0sAAANLEAADSyAAA0swAANLQAADS1AAA0tgAANLcAADS4AAA0uQAANLoAADS7AAA0vAAANL0AADS+AAA0vwAANMAAADTBAAA0wgAANMMAADTEAAA0xQAANMYAADTHAAA0yAAANMkAADTKAAA0ywAANMwAADTNAAA0zgAANM8AADTQAAA00QAANNIAADTTAAA01AAANNUAADTWAAA01wAANNgAADTZAAA02gAANNsAADTcAAA03QAANN4AADTfAAA04AAANOEAADTiAAA04wAANOQAADTlAAA05gAANOcAADToAAA06QAANOoAADTrAAA07AAANO0AADTuAAA07wAANPAAADTxAAA08gAANPMAADT0AAA09QAANPYAADT3AAA0+AAANPkAADT6AAA0+wAANPwAADT9AAA0/gAANP8AADUAAAA1AQAANQIAADUDAAA1BAAANQUAADUGAAA1BwAANQgAADUJAAA1CgAANQsAADUMAAA1DQAANQ4AADUPAAA1EAAANREAADUSAAA1EwAANRQAADUVAAA1FgAANRcAADUYAAA1GQAANRoAADUbAAA1HAAANR0AADUeAAA1HwAANSAAADUhAAA1IgAANSMAADUkAAA1JQAANSYAADUnAAA1KAAANSkAADUqAAA1KwAANSwAADUtAAA1LgAANS8AADUwAAA1MQAANTIAADUzAAA1NAAANTUAADU2AAA1NwAANTgAADU5AAA1OgAANTsAADU8AAA1PQAANT4AADU/AAA1QAAANUEAADVCAAA1QwAANUQAADVFAAA1RgAANUcAADVIAAA1SQAANUoAADVLAAA1TAAANU0AADVOAAA1TwAANVAAADVRAAA1UgAANVMAADVUAAA1VQAANVYAADVXAAA1WAAANVkAADVaAAA1WwAANVwAADVdAAA1XgAANV8AADVgAAA1YQAANWIAADVjAAA1ZAAANWUAADVmAAA1ZwAANWgAADVpAAA1agAANWsAADVsAAA1bQAANW4AADVvAAA1cAAANXEAADVyAAA1cwAANXQAADV1AAA1dgAANXcAADV4AAA1eQAANXoAADV7AAA1fAAANX0AADV+AAA1fwAANYAAADWBAAA1ggAANYMAADWEAAA1hQAANYYAADWHAAA1iAAANYkAADWKAAA1iwAANYwAADWNAAA1jgAANY8AADWQAAA1kQAANZIAADWTAAA1lAAANZUAADWWAAA1lwAANZgAADWZAAA1mgAANZsAADWcAAA1nQAANZ4AADWfAAA1oAAANaEAADWiAAA1owAANaQAADWlAAA1pgAANacAADWoAAA1qQAANaoAADWrAAA1rAAANa0AADWuAAA1rwAANbAAADWxAAA1sgAANbMAADW0AAA1tQAANbYAADW3AAA1uAAANbkAADW6AAA1uwAANbwAADW9AAA1vgAANb8AADXAAAA1wQAANcIAADXDAAA1xAAANcUAADXGAAA1xwAANcgAADXJAAA1ygAANcsAADXMAAA1zQAANc4AADXPAAA10AAANdEAADXSAAA10wAANdQAADXVAAA11gAANdcAADXYAAA12QAANdoAADXbAAA13AAANd0AADXeAAA13wAANeAAADXhAAA14gAANeMAADXkAAA15QAANeYAADXnAAA16AAANekAADXqAAA16wAANewAADXtAAA17gAANe8AADXwAAA18QAANfIAADXzAAA19AAANfUAADX2AAA19wAANfgAADX5AAA1+gAANfsAADX8AAA1/QAANf4AADX/AAA2AAAANgEAADYCAAA2AwAANgQAADYFAAA2BgAANgcAADYIAAA2CQAANgoAADYLAAA2DAAANg0AADYOAAA2DwAANhAAADYRAAA2EgAANhMAADYUAAA2FQAANhYAADYXAAA2GAAANhkAADYaAAA2GwAANhwAADYdAAA2HgAANh8AADYgAAA2IQAANiIAADYjAAA2JAAANiUAADYmAAA2JwAANigAADYpAAA2KgAANisAADYsAAA2LQAANi4AADYvAAA2MAAANjEAADYyAAA2MwAANjQAADY1AAA2NgAANjcAADY4AAA2OQAANjoAADY7AAA2PAAANj0AADY+AAA2PwAANkAAADZBAAA2QgAANkMAADZEAAA2RQAANkYAADZHAAA2SAAANkkAADZKAAA2SwAANkwAADZNAAA2TgAANk8AADZQAAA2UQAANlIAADZTAAA2VAAANlUAADZWAAA2VwAANlgAADZZAAA2WgAANlsAADZcAAA2XQAANl4AADZfAAA2YAAANmEAADZiAAA2YwAANmQAADZlAAA2ZgAANmcAADZoAAA2aQAANmoAADZrAAA2bAAANm0AADZuAAA2bwAANnAAADZxAAA2cgAANnMAADZ0AAA2dQAANnYAADZ3AAA2eAAANnkAADZ6AAA2ewAANnwAADZ9AAA2fgAANn8AADaAAAA2gQAANoIAADaDAAA2hAAANoUAADaGAAA2hwAANogAADaJAAA2igAANosAADaMAAA2jQAANo4AADaPAAA2kAAANpEAADaSAAA2kwAANpQAADaVAAA2lgAANpcAADaYAAA2mQAANpoAADabAAA2nAAANp0AADaeAAA2nwAANqAAADahAAA2ogAANqMAADakAAA2pQAANqYAADanAAA2qAAANqkAADaqAAA2qwAANqwAADatAAA2rgAANq8AADawAAA2sQAANrIAADazAAA2tAAANrUAADa2AAA2twAANrgAADa5AAA2ugAANrsAADa8AAA2vQAANr4AADa/AAA2wAAANsEAADbCAAA2wwAANsQAADbFAAA2xgAANscAADbIAAA2yQAANsoAADbLAAA2zAAANs0AADbOAAA2zwAANtAAADbRAAA20gAANtMAADbUAAA21QAANtYAADbXAAA22AAANtkAADbaAAA22wAANtwAADbdAAA23gAANt8AADbgAAA24QAANuIAADbjAAA25AAANuUAADbmAAA25wAANugAADbpAAA26gAANusAADbsAAA27QAANu4AADbvAAA28AAANvEAADbyAAA28wAANvQAADb1AAA29gAANvcAADb4AAA2+QAANvoAADb7AAA2/AAANv0AADb+AAA2/wAANwAAADcBAAA3AgAANwMAADcEAAA3BQAANwYAADcHAAA3CAAANwkAADcKAAA3CwAANwwAADcNAAA3DgAANw8AADcQAAA3EQAANxIAADcTAAA3FAAANxUAADcWAAA3FwAANxgAADcZAAA3GgAANxsAADccAAA3HQAANx4AADcfAAA3IAAANyEAADciAAA3IwAANyQAADclAAA3JgAANycAADcoAAA3KQAANyoAADcrAAA3LAAANy0AADcuAAA3LwAANzAAADcxAAA3MgAANzMAADc0AAA3NQAANzYAADc3AAA3OAAANzkAADc6AAA3OwAANzwAADc9AAA3PgAANz8AADdAAAA3QQAAN0IAADdDAAA3RAAAN0UAADdGAAA3RwAAN0gAADdJAAA3SgAAN0sAADdMAAA3TQAAN04AADdPAAA3UAAAN1EAADdSAAA3UwAAN1QAADdVAAA3VgAAN1cAADdYAAA3WQAAN1oAADdbAAA3XAAAN10AADdeAAA3XwAAN2AAADdhAAA3YgAAN2MAADdkAAA3ZQAAN2YAADdnAAA3aAAAN2kAADdqAAA3awAAN2wAADdtAAA3bgAAN28AADdwAAA3cQAAN3IAADdzAAA3dAAAN3UAADd2AAA3dwAAN3gAADd5AAA3egAAN3sAADd8AAA3fQAAN34AADd/AAA3gAAAN4EAADeCAAA3gwAAN4QAADeFAAA3hgAAN4cAADeIAAA3iQAAN4oAADeLAAA3jAAAN40AADeOAAA3jwAAN5AAADeRAAA3kgAAN5MAADeUAAA3lQAAN5YAADeXAAA3mAAAN5kAADeaAAA3mwAAN5wAADedAAA3ngAAN58AADegAAA3oQAAN6IAADejAAA3pAAAN6UAADemAAA3pwAAN6gAADepAAA3qgAAN6sAADesAAA3rQAAN64AADevAAA3sAAAN7EAADeyAAA3swAAN7QAADe1AAA3tgAAN7cAADe4AAA3uQAAN7oAADe7AAA3vAAAN70AADe+AAA3vwAAN8AAADfBAAA3wgAAN8MAADfEAAA3xQAAN8YAADfHAAA3yAAAN8kAADfKAAA3ywAAN8wAADfNAAA3zgAAN88AADfQAAA30QAAN9IAADfTAAA31AAAN9UAADfWAAA31wAAN9gAADfZAAA32gAAN9sAADfcAAA33QAAN94AADffAAA34AAAN+EAADfiAAA34wAAN+QAADflAAA35gAAN+cAADfoAAA36QAAN+oAADfrAAA37AAAN+0AADfuAAA37wAAN/AAADfxAAA38gAAN/MAADf0AAA39QAAN/YAADf3AAA3+AAAN/kAADf6AAA3+wAAN/wAADf9AAA3/gAAN/8AADgAAAA4AQAAOAIAADgDAAA4BAAAOAUAADgGAAA4BwAAOAgAADgJAAA4CgAAOAsAADgMAAA4DQAAOA4AADgPAAA4EAAAOBEAADgSAAA4EwAAOBQAADgVAAA4FgAAOBcAADgYAAA4GQAAOBoAADgbAAA4HAAAOB0AADgeAAA4HwAAOCAAADghAAA4IgAAOCMAADgkAAA4JQAAOCYAADgnAAA4KAAAOCkAADgqAAA4KwAAOCwAADgtAAA4LgAAOC8AADgwAAA4MQAAODIAADgzAAA4NAAAODUAADg2AAA4NwAAODgAADg5AAA4OgAAODsAADg8AAA4PQAAOD4AADg/AAA4QAAAOEEAADhCAAA4QwAAOEQAADhFAAA4RgAAOEcAADhIAAA4SQAAOEoAADhLAAA4TAAAOE0AADhOAAA4TwAAOFAAADhRAAA4UgAAOFMAADhUAAA4VQAAOFYAADhXAAA4WAAAOFkAADhaAAA4WwAAOFwAADhdAAA4XgAAOF8AADhgAAA4YQAAOGIAADhjAAA4ZAAAOGUAADhmAAA4ZwAAOGgAADhpAAA4agAAOGsAADhsAAA4bQAAOG4AADhvAAA4cAAAOHEAADhyAAA4cwAAOHQAADh1AAA4dgAAOHcAADh4AAA4eQAAOHoAADh7AAA4fAAAOH0AADh+AAA4fwAAOIAAADiBAAA4ggAAOIMAADiEAAA4hQAAOIYAADiHAAA4iAAAOIkAADiKAAA4iwAAOIwAADiNAAA4jgAAOI8AADiQAAA4kQAAOJIAADiTAAA4lAAAOJUAADiWAAA4lwAAOJgAADiZAAA4mgAAOJsAADicAAA4nQAAOJ4AADifAAA4oAAAOKEAADiiAAA4owAAOKQAADilAAA4pgAAOKcAADioAAA4qQAAOKoAADirAAA4rAAAOK0AADiuAAA4rwAAOLAAADixAAA4sgAAOLMAADi0AAA4tQAAOLYAADi3AAA4uAAAOLkAADi6AAA4uwAAOLwAADi9AAA4vgAAOL8AADjAAAA4wQAAOMIAADjDAAA4xAAAOMUAADjGAAA4xwAAOMgAADjJAAA4ygAAOMsAADjMAAA4zQAAOM4AADjPAAA40AAAONEAADjSAAA40wAAONQAADjVAAA41gAAONcAADjYAAA42QAAONoAADjbAAA43AAAON0AADjeAAA43wAAOOAAADjhAAA44gAAOOMAADjkAAA45QAAOOYAADjnAAA46AAAOOkAADjqAAA46wAAOOwAADjtAAA47gAAOO8AADjwAAA48QAAOPIAADjzAAA49AAAOPUAADj2AAA49wAAOPgAADj5AAA4+gAAOPsAADj8AAA4/QAAOP4AADj/AAA5AAAAOQEAADkCAAA5AwAAOQQAADkFAAA5BgAAOQcAADkIAAA5CQAAOQoAADkLAAA5DAAAOQ0AADkOAAA5DwAAORAAADkRAAA5EgAAORMAADkUAAA5FQAAORYAADkXAAA5GAAAORkAADkaAAA5GwAAORwAADkdAAA5HgAAOR8AADkgAAA5IQAAOSIAADkjAAA5JAAAOSUAADkmAAA5JwAAOSgAADkpAAA5KgAAOSsAADksAAA5LQAAOS4AADkvAAA5MAAAOTEAADkyAAA5MwAAOTQAADk1AAA5NgAAOTcAADk4AAA5OQAAOToAADk7AAA5PAAAOT0AADk+AAA5PwAAOUAAADlBAAA5QgAAOUMAADlEAAA5RQAAOUYAADlHAAA5SAAAOUkAADlKAAA5SwAAOUwAADlNAAA5TgAAOU8AADlQAAA5UQAAOVIAADlTAAA5VAAAOVUAADlWAAA5VwAAOVgAADlZAAA5WgAAOVsAADlcAAA5XQAAOV4AADlfAAA5YAAAOWEAADliAAA5YwAAOWQAADllAAA5ZgAAOWcAADloAAA5aQAAOWoAADlrAAA5bAAAOW0AADluAAA5bwAAOXAAADlxAAA5cgAAOXMAADl0AAA5dQAAOXYAADl3AAA5eAAAOXkAADl6AAA5ewAAOXwAADl9AAA5fgAAOX8AADmAAAA5gQAAOYIAADmDAAA5hAAAOYUAADmGAAA5hwAAOYgAADmJAAA5igAAOYsAADmMAAA5jQAAOY4AADmPAAA5kAAAOZEAADmSAAA5kwAAOZQAADmVAAA5lgAAOZcAADmYAAA5mQAAOZoAADmbAAA5nAAAOZ0AADmeAAA5nwAAOaAAADmhAAA5ogAAOaMAADmkAAA5pQAAOaYAADmnAAA5qAAAOakAADmqAAA5qwAAOawAADmtAAA5rgAAOa8AADmwAAA5sQAAObIAADmzAAA5tAAAObUAADm2AAA5twAAObgAADm5AAA5ugAAObsAADm8AAA5vQAAOb4AADm/AAA5wAAAOcEAADnCAAA5wwAAOcQAADnFAAA5xgAAOccAADnIAAA5yQAAOcoAADnLAAA5zAAAOc0AADnOAAA5zwAAOdAAADnRAAA50gAAOdMAADnUAAA51QAAOdYAADnXAAA52AAAOdkAADnaAAA52wAAOdwAADndAAA53gAAOd8AADngAAA54QAAOeIAADnjAAA55AAAOeUAADnmAAA55wAAOegAADnpAAA56gAAOesAADnsAAA57QAAOe4AADnvAAA58AAAOfEAADnyAAA58wAAOfQAADn1AAA59gAAOfcAADn4AAA5+QAAOfoAADn7AAA5/AAAOf0AADn+AAA5/wAAOgAAADoBAAA6AgAAOgMAADoEAAA6BQAAOgYAADoHAAA6CAAAOgkAADoKAAA6CwAAOgwAADoNAAA6DgAAOg8AADoQAAA6EQAAOhIAADoTAAA6FAAAOhUAADoWAAA6FwAAOhgAADoZAAA6GgAAOhsAADocAAA6HQAAOh4AADofAAA6IAAAOiEAADoiAAA6IwAAOiQAADolAAA6JgAAOicAADooAAA6KQAAOioAADorAAA6LAAAOi0AADouAAA6LwAAOjAAADoxAAA6MgAAOjMAADo0AAA6NQAAOjYAADo3AAA6OAAAOjkAADo6AAA6OwAAOjwAADo9AAA6PgAAOj8AADpAAAA6QQAAOkIAADpDAAA6RAAAOkUAADpGAAA6RwAAOkgAADpJAAA6SgAAOksAADpMAAA6TQAAOk4AADpPAAA6UAAAOlEAADpSAAA6UwAAOlQAADpVAAA6VgAAOlcAADpYAAA6WQAAOloAADpbAAA6XAAAOl0AADpeAAA6XwAAOmAAADphAAA6YgAAOmMAADpkAAA6ZQAAOmYAADpnAAA6aAAAOmkAADpqAAA6awAAOmwAADptAAA6bgAAOm8AADpwAAA6cQAAOnIAADpzAAA6dAAAOnUAADp2AAA6dwAAOngAADp5AAA6egAAOnsAADp8AAA6fQAAOn4AADp/AAA6gAAAOoEAADqCAAA6gwAAOoQAADqFAAA6hgAAOocAADqIAAA6iQAAOooAADqLAAA6jAAAOo0AADqOAAA6jwAAOpAAADqRAAA6kgAAOpMAADqUAAA6lQAAOpYAADqXAAA6mAAAOpkAADqaAAA6mwAAOpwAADqdAAA6ngAAOp8AADqgAAA6oQAAOqIAADqjAAA6pAAAOqUAADqmAAA6pwAAOqgAADqpAAA6qgAAOqsAADqsAAA6rQAAOq4AADqvAAA6sAAAOrEAADqyAAA6swAAOrQAADq1AAA6tgAAOrcAADq4AAA6uQAAOroAADq7AAA6vAAAOr0AADq+AAA6vwAAOsAAADrBAAA6wgAAOsMAADrEAAA6xQAAOsYAADrHAAA6yAAAOskAADrKAAA6ywAAOswAADrNAAA6zgAAOs8AADrQAAA60QAAOtIAADrTAAA61AAAOtUAADrWAAA61wAAOtgAADrZAAA62gAAOtsAADrcAAA63QAAOt4AADrfAAA64AAAOuEAADriAAA64wAAOuQAADrlAAA65gAAOucAADroAAA66QAAOuoAADrrAAA67AAAOu0AADruAAA67wAAOvAAADrxAAA68gAAOvMAADr0AAA69QAAOvYAADr3AAA6+AAAOvkAADr6AAA6+wAAOvwAADr9AAA6/gAAOv8AADsAAAA7AQAAOwIAADsDAAA7BAAAOwUAADsGAAA7BwAAOwgAADsJAAA7CgAAOwsAADsMAAA7DQAAOw4AADsPAAA7EAAAOxEAADsSAAA7EwAAOxQAADsVAAA7FgAAOxcAADsYAAA7GQAAOxoAADsbAAA7HAAAOx0AADseAAA7HwAAOyAAADshAAA7IgAAOyMAADskAAA7JQAAOyYAADsnAAA7KAAAOykAADsqAAA7KwAAOywAADstAAA7LgAAOy8AADswAAA7MQAAOzIAADszAAA7NAAAOzUAADs2AAA7NwAAOzgAADs5AAA7OgAAOzsAADs8AAA7PQAAOz4AADs/AAA7QAAAO0EAADtCAAA7QwAAO0QAADtFAAA7RgAAO0cAADtIAAA7SQAAO0oAADtLAAA7TAAAO00AADtOAAA7TwAAO1AAADtRAAA7UgAAO1MAADtUAAA7VQAAO1YAADtXAAA7WAAAO1kAADtaAAA7WwAAO1wAADtdAAA7XgAAO18AADtgAAA7YQAAO2IAADtjAAA7ZAAAO2UAADtmAAA7ZwAAO2gAADtpAAA7agAAO2sAADtsAAA7bQAAO24AADtvAAA7cAAAO3EAADtyAAA7cwAAO3QAADt1AAA7dgAAO3cAADt4AAA7eQAAO3oAADt7AAA7fAAAO30AADt+AAA7fwAAO4AAADuBAAA7ggAAO4MAADuEAAA7hQAAO4YAADuHAAA7iAAAO4kAADuKAAA7iwAAO4wAADuNAAA7jgAAO48AADuQAAA7kQAAO5IAADuTAAA7lAAAO5UAADuWAAA7lwAAO5gAADuZAAA7mgAAO5sAADucAAA7nQAAO54AADufAAA7oAAAO6EAADuiAAA7owAAO6QAADulAAA7pgAAO6cAADuoAAA7qQAAO6oAADurAAA7rAAAO60AADuuAAA7rwAAO7AAADuxAAA7sgAAO7MAADu0AAA7tQAAO7YAADu3AAA7uAAAO7kAADu6AAA7uwAAO7wAADu9AAA7vgAAO78AADvAAAA7wQAAO8IAADvDAAA7xAAAO8UAADvGAAA7xwAAO8gAADvJAAA7ygAAO8sAADvMAAA7zQAAO84AADvPAAA70AAAO9EAADvSAAA70wAAO9QAADvVAAA71gAAO9cAADvYAAA72QAAO9oAADvbAAA73AAAO90AADveAAA73wAAO+AAADvhAAA74gAAO+MAADvkAAA75QAAO+YAADvnAAA76AAAO+kAADvqAAA76wAAO+wAADvtAAA77gAAO+8AADvwAAA78QAAO/IAADvzAAA79AAAO/UAADv2AAA79wAAO/gAADv5AAA7+gAAO/sAADv8AAA7/QAAO/4AADv/AAA8AAAAPAEAADwCAAA8AwAAPAQAADwFAAA8BgAAPAcAADwIAAA8CQAAPAoAADwLAAA8DAAAPA0AADwOAAA8DwAAPBAAADwRAAA8EgAAPBMAADwUAAA8FQAAPBYAADwXAAA8GAAAPBkAADwaAAA8GwAAPBwAADwdAAA8HgAAPB8AADwgAAA8IQAAPCIAADwjAAA8JAAAPCUAADwmAAA8JwAAPCgAADwpAAA8KgAAPCsAADwsAAA8LQAAPC4AADwvAAA8MAAAPDEAADwyAAA8MwAAPDQAADw1AAA8NgAAPDcAADw4AAA8OQAAPDoAADw7AAA8PAAAPD0AADw+AAA8PwAAPEAAADxBAAA8QgAAPEMAADxEAAA8RQAAPEYAADxHAAA8SAAAPEkAADxKAAA8SwAAPEwAADxNAAA8TgAAPE8AADxQAAA8UQAAPFIAADxTAAA8VAAAPFUAADxWAAA8VwAAPFgAADxZAAA8WgAAPFsAADxcAAA8XQAAPF4AADxfAAA8YAAAPGEAADxiAAA8YwAAPGQAADxlAAA8ZgAAPGcAADxoAAA8aQAAPGoAADxrAAA8bAAAPG0AADxuAAA8bwAAPHAAADxxAAA8cgAAPHMAADx0AAA8dQAAPHYAADx3AAA8eAAAPHkAADx6AAA8ewAAPHwAADx9AAA8fgAAPH8AADyAAAA8gQAAPIIAADyDAAA8hAAAPIUAADyGAAA8hwAAPIgAADyJAAA8igAAPIsAADyMAAA8jQAAPI4AADyPAAA8kAAAPJEAADySAAA8kwAAPJQAADyVAAA8lgAAPJcAADyYAAA8mQAAPJoAADybAAA8nAAAPJ0AADyeAAA8nwAAPKAAADyhAAA8ogAAPKMAADykAAA8pQAAPKYAADynAAA8qAAAPKkAADyqAAA8qwAAPKwAADytAAA8rgAAPK8AADywAAA8sQAAPLIAADyzAAA8tAAAPLUAADy2AAA8twAAPLgAADy5AAA8ugAAPLsAADy8AAA8vQAAPL4AADy/AAA8wAAAPMEAADzCAAA8wwAAPMQAADzFAAA8xgAAPMcAADzIAAA8yQAAPMoAADzLAAA8zAAAPM0AADzOAAA8zwAAPNAAADzRAAA80gAAPNMAADzUAAA81QAAPNYAADzXAAA82AAAPNkAADzaAAA82wAAPNwAADzdAAA83gAAPN8AADzgAAA84QAAPOIAADzjAAA85AAAPOUAADzmAAA85wAAPOgAADzpAAA86gAAPOsAADzsAAA87QAAPO4AADzvAAA88AAAPPEAADzyAAA88wAAPPQAADz1AAA89gAAPPcAADz4AAA8+QAAPPoAADz7AAA8/AAAPP0AADz+AAA8/wAAPQAAAD0BAAA9AgAAPQMAAD0EAAA9BQAAPQYAAD0HAAA9CAAAPQkAAD0KAAA9CwAAPQwAAD0NAAA9DgAAPQ8AAD0QAAA9EQAAPRIAAD0TAAA9FAAAPRUAAD0WAAA9FwAAPRgAAD0ZAAA9GgAAPRsAAD0cAAA9HQAAPR4AAD0fAAA9IAAAPSEAAD0iAAA9IwAAPSQAAD0lAAA9JgAAPScAAD0oAAA9KQAAPSoAAD0rAAA9LAAAPS0AAD0uAAA9LwAAPTAAAD0xAAA9MgAAPTMAAD00AAA9NQAAPTYAAD03AAA9OAAAPTkAAD06AAA9OwAAPTwAAD09AAA9PgAAPT8AAD1AAAA9QQAAPUIAAD1DAAA9RAAAPUUAAD1GAAA9RwAAPUgAAD1JAAA9SgAAPUsAAD1MAAA9TQAAPU4AAD1PAAA9UAAAPVEAAD1SAAA9UwAAPVQAAD1VAAA9VgAAPVcAAD1YAAA9WQAAPVoAAD1bAAA9XAAAPV0AAD1eAAA9XwAAPWAAAD1hAAA9YgAAPWMAAD1kAAA9ZQAAPWYAAD1nAAA9aAAAPWkAAD1qAAA9awAAPWwAAD1tAAA9bgAAPW8AAD1wAAA9cQAAPXIAAD1zAAA9dAAAPXUAAD12AAA9dwAAPXgAAD15AAA9egAAPXsAAD18AAA9fQAAPX4AAD1/AAA9gAAAPYEAAD2CAAA9gwAAPYQAAD2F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";
+const ADDRESSES = [16916, 62493, 30198, 53683, 40185, 28781, 24462, 48399, 64815, 18295, 12218, 22760, 57982, 27966, 54894, 38929, 32865, 64243, 2315, 64454, 55041, 18633, 14557, 61006, 62615, 7591, 64747, 6727, 32315, 60645, 6308, 45688, 969, 40891, 49294, 41118, 21395, 6091, 32541, 17665, 3784, 28718, 59240, 40178, 60086, 42252, 44770, 22514, 3067, 15757, 31649, 10842, 43765, 33405, 44954, 56657, 5003, 50227, 19358, 36529, 10392, 58882, 5129, 58554, 58584, 27444, 58982, 51476, 6796, 21311, 30705, 28964, 41003, 20259, 57857, 63258, 36374, 692, 43121, 48128, 34561, 49213, 36922, 59162, 50552, 17866, 18145, 3884, 54388, 42932, 46919, 58892, 8620, 38336, 64357, 23387, 42632, 15913, 15679, 22501, 37540, 5527, 63921, 62716, 32874, 64390, 63101, 61802, 19648, 29031, 44981, 28092, 9448, 44744, 61496, 31453, 60746, 12199, 62255, 21793, 26544, 14964, 41462, 56089, 52038, 47982, 59484, 50924, 6942, 34998, 27069, 51926, 60645, 43181, 10559, 4664, 28578, 59516, 38912, 63562, 64846, 62938, 27194, 28804, 61703, 10998, 6596, 37721, 43430, 22692, 62971, 47125, 52521, 34646, 32889, 13055, 65416, 62869, 57314, 12659, 14052, 32956, 49273, 50352, 49737, 15555, 47475, 15328, 34621, 51365, 32820, 48855, 12224, 2035, 60539, 14595, 13853, 24143, 15216, 8113, 22640, 32978, 39151, 19520, 58141, 63959, 53040, 55842, 585, 51229, 64181, 54879, 28210, 10268, 15395, 12884, 2149, 53483, 59606, 14981, 36672, 23197, 36518, 13361, 19810, 25955, 62678, 26021, 29409, 38111, 58573, 56840, 41306, 54426, 3617, 50652, 41452, 20241, 31723, 53747, 28550, 23402, 21205, 56181, 57470, 39933, 34964, 24781, 41747, 62564, 58461, 20858, 49301, 40572, 23840, 35278, 62905, 56650, 11149, 38920, 23430, 57592, 3080, 6677, 50704, 51883, 62799, 20188, 1245, 12220, 17602, 28609, 42694, 29826, 13827, 27336, 53343, 11533, 41713, 33890, 4894, 57599, 3870, 58622, 29780, 62553, 2303, 51915, 6251, 38107, 59325, 61295, 26699, 51188, 59519, 7345, 20325, 39633, 1562, 7580, 8170, 62256, 35823, 27790, 13191, 9772, 7477, 44455, 59546, 49347, 36539, 12453, 49640, 28290, 44817, 8565, 16399, 41934, 45457, 33856, 19498, 17661, 63829, 42034, 28928, 30711, 8800, 52335, 38775, 52704, 24380, 19602, 57998, 2919, 8362, 17884, 45737, 47894, 59667, 10385, 52782, 64416, 40946, 16778, 27159, 24324, 32450, 9108, 65305, 19575, 11117, 65170, 58013, 61676, 63510, 17458, 54675, 1713, 55105, 65321, 45278, 26256, 64198, 29441, 1928, 39425, 32000, 28549, 46295, 22772, 58228, 63525, 32602, 46195, 55849, 46454, 7487, 33879, 42004, 8599, 18641, 49015, 26830, 34754, 14668, 38362, 38791, 4171, 45975, 14623, 62393, 64658, 10963, 9058, 51031, 32425, 45483, 44611, 63664, 54920, 7663, 56480, 1489, 28438, 65449, 12441, 58530, 63570, 26251, 15972, 35826, 5491, 54253, 49655, 5868, 20163, 51079, 21398, 32756, 64196, 43218, 21583, 25086, 45515, 12893, 22914, 58969, 20094, 13730, 44059, 28931, 13533, 33134, 28483, 1220, 38174, 53502, 43328, 4970, 8090, 2661, 53903, 11025, 26627, 18117, 14505, 61528, 20423, 26962, 36392, 11365, 50882, 41668, 30497, 36216, 5619, 36983, 59557, 36663, 36436, 37057, 23585, 58791, 46666, 64475, 21615, 41090, 1771, 47513, 39338, 1390, 38772, 58149, 7196, 9123, 7491, 62616, 15436, 17491, 53656, 26449, 34935, 19864, 51388, 15155, 64775, 47969, 16315, 1342, 51185, 6043, 21398, 3273, 9370, 35463, 28205, 2351, 28999, 47699, 46870, 22311, 22124, 22427, 49344, 23224, 5514, 20504, 376, 2014, 38700, 13098, 62435, 48046, 63464, 12798, 51178, 8627, 27083, 47198, 44021, 32792, 43996, 41126, 64244, 37047, 60281, 52904, 7768, 55359, 3230, 44813, 4116, 65222, 28083, 60660, 39, 328, 47868, 13009, 22378, 39304, 11171, 8079, 52879, 5123, 4356, 45745, 32952, 4657, 24142, 23319, 13607, 46304, 17677, 59691, 50967, 7817, 8545, 55297, 52954, 39720, 18455, 30349, 63270, 27156, 20614, 19372, 48689, 49386, 50584, 51936, 34705, 13653, 50077, 54518, 41482, 4169, 36118, 9584, 18490, 55420, 5708, 23506, 15391, 36368, 38976, 50406, 49236, 65035, 30120, 62551, 46809, 21687, 53839, 2098, 12364, 45366, 50437, 36675, 55382, 11846, 49127, 19900, 20554, 19219, 51483, 58090, 39074, 16060, 10447, 54169, 20634, 57555, 61210, 269, 33154, 64487, 61223, 47292, 21852, 5281, 45912, 32532, 63067, 41683, 20981, 33881, 41785, 4580, 41389, 28572, 782, 30273, 62267, 17922, 63238, 3308, 26545, 44395, 39120, 21706, 7144, 30244, 3725, 54632, 30574, 8473, 12386, 41114, 57930, 15341, 15598, 59922, 18226, 48162, 41250, 1512, 2546, 41682, 322, 880, 20891, 56604, 40166, 26791, 44560, 38698, 64127, 15028, 38669, 45637, 43151, 9465, 2498, 13978, 16326, 51442, 34845, 63667, 39370, 55671, 64496, 7767, 6283, 55884, 61103, 10184, 39543, 9555, 13963, 58975, 19537, 6101, 41421, 45502, 29328, 8149, 25450, 58944, 50666, 23084, 36468, 33645, 25002, 53715, 60173, 46354, 4708, 28208, 58844, 22173, 8535, 42261, 29687, 37799, 22566, 62520, 4098, 47999, 49660, 37063, 41856, 5417, 48856, 10682, 22370, 63281, 62452, 50532, 9022, 59300, 58660, 56401, 8518, 63066, 63250, 48592, 28771, 37673, 60776, 56438, 60424, 39993, 56004, 59002, 33982, 25498, 57047, 1401, 15130, 42960, 61827, 32442, 64304, 30273, 38082, 22404, 3808, 16883, 23111, 62417, 60364, 4542, 14829, 44964, 33924, 2141, 19245, 47168, 24048, 1022, 23075, 24888, 49247, 4900, 22656, 34117, 55555, 48947, 59533, 21312, 21415, 813, 19419, 1999, 20155, 21521, 13670, 19289, 58483, 41318, 16151, 13611, 21514, 13499, 45583, 49013, 64843, 63485, 38697, 59188, 24593, 57641, 36524, 56980, 36810, 6096, 11070, 60124, 37576, 15096, 45247, 32783, 58390, 60873, 23719, 24385, 22307, 17375, 15990, 20526, 25904, 42224, 9311, 7862, 3835, 30535, 65179, 57387, 63579, 4946, 9037, 61033, 55543, 50361, 6480, 14042, 21531, 39195, 37511, 23696, 27440, 28201, 23072, 7814, 6552, 43637, 35113, 34890, 61297, 45633, 61431, 46032, 18774, 62991, 28059, 35229, 51230, 14405, 52242, 43153, 2709, 47963, 36943, 54066, 10054, 43051, 11525, 17684, 41681, 27883, 56909, 45772, 27496, 46842, 38734, 28972, 59684, 11384, 21018, 2192, 18384, 13464, 31018, 62958, 30611, 1913, 18904, 26773, 55491, 21899, 64413, 47134, 23172, 7262, 12705, 7522, 58815, 34916, 3802, 58008, 1239, 63947, 381, 60734, 48769, 41938, 38025, 55099, 56691, 39530, 59003, 6029, 20920, 8077, 42633, 17443, 53570, 22833, 3782, 47758, 22136, 22427, 23867, 59968, 62166, 6972, 63684, 46388, 41942, 36524, 9323, 31114, 22345, 46463, 54671, 9214, 7257, 33150, 41565, 26214, 3595, 17932, 34660, 51961, 58634, 57990, 28848, 49920, 18351, 53669, 33996, 6741, 64098, 606, 27383, 63140, 32228, 63437, 29085, 65080, 38753, 16041, 9041, 42090, 46388, 63650, 36636, 21947, 19833, 36464, 8541, 12712, 48955, 39206, 15578, 49205, 7731, 43046, 60498, 9237, 47706, 43973, 42008, 27460, 24999, 51933, 34070, 65155, 59955, 9277, 20420, 44860, 50992, 10583, 57751, 23195, 27227, 42816, 58219, 37606, 18426, 21238, 11983, 48394, 11036, 30557, 23453, 49847, 30032, 48065, 6957, 2301, 7736, 31260, 17071, 8940, 9929, 45563, 12107];
+
+/* Decode backing store binary data */
+const diskRaw = atob(DISK_B64);
+const backingStore = new Uint8Array(diskRaw.length);
+for (let i = 0; i < diskRaw.length; i++) {
+  backingStore[i] = diskRaw.charCodeAt(i);
+}
+
+/* Constants */
+const PAGE_SIZE = 256;
+const NUM_PAGES = 256;
+const FRAME_SIZE = 256;
+const TLB_SIZE = 16;
+const EMPTY = -1;
+
+/* Simulation State */
+let numFrames = 256;
+let tlbPolicy = 'FIFO';
+let pagePolicy = 'FIFO';
+let speedMs = 150;
+
+let pageTable = new Int32Array(NUM_PAGES).fill(EMPTY);
+let physicalMemory = new Uint8Array(256 * FRAME_SIZE);
+let frameToPage = new Int32Array(256).fill(EMPTY);
+let frameLastUsed = new Uint32Array(256).fill(0);
+
+/* TLB: array of { page, frame, lastUsed } */
+let tlb = Array.from({ length: TLB_SIZE }, () => ({ page: EMPTY, frame: EMPTY, lastUsed: 0 }));
+let tlbUsed = 0;
+let tlbFifoNext = 0;
+
+let nextFreeFrame = 0;
+let frameFifoNext = 0;
+let clockTick = 0;
+
+let totalAddresses = 0;
+let pageFaults = 0;
+let tlbHits = 0;
+
+let currentIndex = 0;
+let isRunning = false;
+let timerId = null;
+
+/* DOM Elements */
+const btnPlay = document.getElementById('btnPlay');
+const btnStep = document.getElementById('btnStep');
+const btnStep10 = document.getElementById('btnStep10');
+const btnReset = document.getElementById('btnReset');
+const cfgFrames = document.getElementById('cfgFrames');
+const cfgTlbPolicy = document.getElementById('cfgTlbPolicy');
+const cfgPagePolicy = document.getElementById('cfgPagePolicy');
+const cfgSpeed = document.getElementById('cfgSpeed');
+const speedLabel = document.getElementById('speedLabel');
+
+const statTotal = document.getElementById('statTotal');
+const statFramesUsed = document.getElementById('statFramesUsed');
+const statFaults = document.getElementById('statFaults');
+const statFaultRate = document.getElementById('statFaultRate');
+const statHits = document.getElementById('statHits');
+const statHitRate = document.getElementById('statHitRate');
+const execIndexBadge = document.getElementById('execIndexBadge');
+
+const dispVirtDec = document.getElementById('dispVirtDec');
+const dispPageBin = document.getElementById('dispPageBin');
+const dispPageDec = document.getElementById('dispPageDec');
+const dispOffsetBin = document.getElementById('dispOffsetBin');
+const dispOffsetDec = document.getElementById('dispOffsetDec');
+const dispPhysAddr = document.getElementById('dispPhysAddr');
+const dispByteValue = document.getElementById('dispByteValue');
+const badgeStatus = document.getElementById('badgeStatus');
+
+const stepTlb = document.getElementById('stepTlb');
+const badgeTlb = document.getElementById('badgeTlb');
+const tlbStepDesc = document.getElementById('tlbStepDesc');
+
+const stepPt = document.getElementById('stepPt');
+const badgePt = document.getElementById('badgePt');
+const ptStepDesc = document.getElementById('ptStepDesc');
+
+const stepDisk = document.getElementById('stepDisk');
+const badgeDisk = document.getElementById('badgeDisk');
+const diskStepDesc = document.getElementById('diskStepDesc');
+
+const stepPhys = document.getElementById('stepPhys');
+const badgePhys = document.getElementById('badgePhys');
+const physFormula = document.getElementById('physFormula');
+
+const ramGrid = document.getElementById('ramGrid');
+const dispRamMode = document.getElementById('dispRamMode');
+const tblTlbBody = document.querySelector('#tblTlb tbody');
+const tblPtBody = document.querySelector('#tblPt tbody');
+const tblLogBody = document.getElementById('tblLogBody');
+const dispTlbSlots = document.getElementById('dispTlbSlots');
+const inputSearchPt = document.getElementById('inputSearchPt');
+
+/* Helper to convert signed byte */
+function toSignedByte(b) {
+  return b < 128 ? b : b - 256;
+}
+
+/* Helper to format 8-bit binary */
+function toBin8(num) {
+  return num.toString(2).padStart(8, '0');
+}
+
+/* Initialize RAM Grid UI */
+function initRamGrid() {
+  ramGrid.innerHTML = '';
+  for (let f = 0; f < numFrames; f++) {
+    const cell = document.createElement('div');
+    cell.className = 'ram-cell';
+    cell.id = `ram-frame-${f}`;
+    cell.title = `Frame ${f}: Empty`;
+    cell.textContent = f;
+    ramGrid.appendChild(cell);
+  }
+  dispRamMode.textContent = `${numFrames} Frames`;
+}
+
+/* Initialize TLB Table UI */
+function renderTlbTable(activeHitIndex = -1) {
+  let html = '';
+  for (let i = 0; i < TLB_SIZE; i++) {
+    const entry = tlb[i];
+    const isHit = (i === activeHitIndex);
+    const rowClass = isHit ? 'highlight-hit' : (entry.page === EMPTY ? '' : 'highlight-active');
+    html += `
+      <tr class="${rowClass}">
+        <td>${i}${tlbPolicy === 'FIFO' && i === tlbFifoNext ? ' <span style="color:var(--accent);">➜</span>' : ''}</td>
+        <td>${entry.page === EMPTY ? '—' : entry.page}</td>
+        <td>${entry.frame === EMPTY ? '—' : entry.frame}</td>
+        <td>${entry.lastUsed === 0 ? '—' : entry.lastUsed}</td>
+      </tr>
+    `;
+  }
+  tblTlbBody.innerHTML = html;
+  dispTlbSlots.textContent = `${tlbUsed} / 16 Used`;
+}
+
+/* Initialize Page Table UI */
+function renderPageTable(activePage = -1, filter = '') {
+  let html = '';
+  for (let p = 0; p < NUM_PAGES; p++) {
+    if (filter !== '' && !p.toString().includes(filter)) continue;
+    const f = pageTable[p];
+    const isLoaded = (f !== EMPTY);
+    const isCurrent = (p === activePage);
+    const rowClass = isCurrent ? 'highlight-hit' : '';
+    html += `
+      <tr id="pt-row-${p}" class="${rowClass}">
+        <td><strong>${p}</strong></td>
+        <td>${isLoaded ? '<span style="color:var(--hit);">● In RAM</span>' : '<span style="color:var(--text-muted);">○ On Disk</span>'}</td>
+        <td style="font-weight:600;">${isLoaded ? f : '—'}</td>
+      </tr>
+    `;
+  }
+  tblPtBody.innerHTML = html;
+
+  if (activePage !== -1) {
+    const row = document.getElementById(`pt-row-${activePage}`);
+    if (row) {
+      row.scrollIntoView({ block: 'nearest' });
+    }
+  }
+}
+
+/* Reset Simulator */
+function resetSim() {
+  pause();
+  currentIndex = 0;
+  totalAddresses = 0;
+  pageFaults = 0;
+  tlbHits = 0;
+  clockTick = 0;
+  tlbUsed = 0;
+  tlbFifoNext = 0;
+  nextFreeFrame = 0;
+  frameFifoNext = 0;
+
+  numFrames = parseInt(cfgFrames.value, 10);
+  tlbPolicy = cfgTlbPolicy.value;
+  pagePolicy = cfgPagePolicy.value;
+
+  pageTable.fill(EMPTY);
+  physicalMemory.fill(0);
+  frameToPage.fill(EMPTY);
+  frameLastUsed.fill(0);
+  tlb = Array.from({ length: TLB_SIZE }, () => ({ page: EMPTY, frame: EMPTY, lastUsed: 0 }));
+
+  initRamGrid();
+  renderTlbTable();
+  renderPageTable();
+  tblLogBody.innerHTML = '';
+
+  updateMetrics();
+  resetPipelineVisuals();
+  execIndexBadge.textContent = `Address 0 / ${ADDRESSES.length}`;
+}
+
+function resetPipelineVisuals() {
+  dispVirtDec.textContent = '—';
+  dispPageBin.textContent = '00000000';
+  dispPageDec.textContent = 'Page = 0 (0x00)';
+  dispOffsetBin.textContent = '00000000';
+  dispOffsetDec.textContent = 'Offset = 0 (0x00)';
+  dispPhysAddr.textContent = '—';
+  dispByteValue.textContent = '—';
+  badgeStatus.className = 'badge badge-info';
+  badgeStatus.textContent = 'IDLE';
+
+  [stepTlb, stepPt, stepDisk, stepPhys].forEach(s => s.classList.remove('active'));
+  badgeTlb.className = 'badge'; badgeTlb.textContent = '—';
+  badgePt.className = 'badge'; badgePt.textContent = '—';
+  badgeDisk.className = 'badge'; badgeDisk.textContent = '—';
+  badgePhys.className = 'badge badge-info'; badgePhys.textContent = '—';
+}
+
+function updateMetrics() {
+  statTotal.textContent = totalAddresses;
+  statFramesUsed.textContent = `${nextFreeFrame < numFrames ? nextFreeFrame : numFrames} / ${numFrames}`;
+  statFaults.textContent = pageFaults;
+  const faultPct = totalAddresses ? ((pageFaults / totalAddresses) * 100).toFixed(1) : '0.0';
+  statFaultRate.textContent = `Rate: ${faultPct}% (${totalAddresses ? (pageFaults/totalAddresses).toFixed(3) : '0.000'})`;
+
+  statHits.textContent = tlbHits;
+  const hitPct = totalAddresses ? ((tlbHits / totalAddresses) * 100).toFixed(1) : '0.0';
+  statHitRate.textContent = `Rate: ${hitPct}% (${totalAddresses ? (tlbHits/totalAddresses).toFixed(3) : '0.000'})`;
+}
+
+/* Core VMM Translation Logic */
+function translateAddress(rawLogical) {
+  const logical = rawLogical & 0xFFFF;
+  const page = (logical >> 8) & 0xFF;
+  const offset = logical & 0xFF;
+
+  clockTick++;
+  totalAddresses++;
+
+  let isTlbHit = false;
+  let isPageFault = false;
+  let tlbHitIndex = -1;
+  let frame = EMPTY;
+
+  // 1. TLB Search
+  for (let i = 0; i < tlbUsed; i++) {
+    if (tlb[i].page === page) {
+      isTlbHit = true;
+      tlbHitIndex = i;
+      tlb[i].lastUsed = clockTick;
+      frame = tlb[i].frame;
+      break;
+    }
+  }
+
+  if (isTlbHit) {
+    tlbHits++;
+  } else {
+    // 2. Page Table Search
+    frame = pageTable[page];
+    if (frame === EMPTY) {
+      // 3. Page Fault
+      pageFaults++;
+      isPageFault = true;
+
+      // Select frame
+      if (nextFreeFrame < numFrames) {
+        frame = nextFreeFrame++;
+      } else {
+        // Eviction
+        let victim;
+        if (pagePolicy === 'FIFO') {
+          victim = frameFifoNext;
+          frameFifoNext = (frameFifoNext + 1) % numFrames;
+        } else {
+          victim = 0;
+          for (let f = 1; f < numFrames; f++) {
+            if (frameLastUsed[f] < frameLastUsed[victim]) victim = f;
+          }
+        }
+        const oldPage = frameToPage[victim];
+        if (oldPage !== EMPTY) {
+          pageTable[oldPage] = EMPTY;
+          // Invalidate TLB entry for evicted page
+          for (let i = 0; i < tlbUsed; i++) {
+            if (tlb[i].page === oldPage) tlb[i].page = EMPTY;
+          }
+        }
+        frame = victim;
+      }
+
+      // Load 256 bytes from Backing Store
+      const srcOffset = page * PAGE_SIZE;
+      for (let b = 0; b < PAGE_SIZE; b++) {
+        physicalMemory[frame * FRAME_SIZE + b] = backingStore[srcOffset + b];
+      }
+      pageTable[page] = frame;
+      frameToPage[frame] = page;
+    }
+
+    // 4. TLB Insert
+    let slot = EMPTY;
+    for (let i = 0; i < tlbUsed; i++) {
+      if (tlb[i].page === EMPTY) { slot = i; break; }
+    }
+    if (slot === EMPTY && tlbUsed < TLB_SIZE) {
+      slot = tlbUsed++;
+    }
+    if (slot === EMPTY) {
+      if (tlbPolicy === 'FIFO') {
+        slot = tlbFifoNext;
+        tlbFifoNext = (tlbFifoNext + 1) % TLB_SIZE;
+      } else {
+        slot = 0;
+        for (let i = 1; i < TLB_SIZE; i++) {
+          if (tlb[i].lastUsed < tlb[slot].lastUsed) slot = i;
+        }
+      }
+    }
+    tlb[slot].page = page;
+    tlb[slot].frame = frame;
+    tlb[slot].lastUsed = clockTick;
+  }
+
+  frameLastUsed[frame] = clockTick;
+  const physical = frame * FRAME_SIZE + offset;
+  const rawByte = physicalMemory[physical];
+  const signedByte = toSignedByte(rawByte);
+
+  // Update UI Visuals
+  renderStep({
+    logical, page, offset, frame, physical, signedByte,
+    isTlbHit, isPageFault, tlbHitIndex
+  });
+
+  return { logical, physical, signedByte, isTlbHit, isPageFault };
+}
+
+/* Render Pipeline & UI State */
+function renderStep(data) {
+  dispVirtDec.textContent = data.logical;
+  dispPageBin.textContent = toBin8(data.page);
+  dispPageDec.textContent = `Page = ${data.page} (0x${data.page.toString(16).toUpperCase()})`;
+  dispOffsetBin.textContent = toBin8(data.offset);
+  dispOffsetDec.textContent = `Offset = ${data.offset} (0x${data.offset.toString(16).toUpperCase()})`;
+
+  dispPhysAddr.textContent = data.physical;
+  dispByteValue.textContent = data.signedByte;
+
+  [stepTlb, stepPt, stepDisk, stepPhys].forEach(s => s.classList.remove('active'));
+
+  if (data.isTlbHit) {
+    badgeStatus.className = 'badge badge-hit';
+    badgeStatus.textContent = 'TLB HIT (FAST PATH)';
+    stepTlb.classList.add('active');
+    badgeTlb.className = 'badge badge-hit';
+    badgeTlb.textContent = `HIT (Frame ${data.frame})`;
+    tlbStepDesc.textContent = `Page ${data.page} found directly in TLB! Skipped page table & disk.`;
+
+    badgePt.className = 'badge'; badgePt.textContent = 'BYPASSED';
+    badgeDisk.className = 'badge'; badgeDisk.textContent = 'BYPASSED';
+  } else if (data.isPageFault) {
+    badgeStatus.className = 'badge badge-fault';
+    badgeStatus.textContent = 'PAGE FAULT (LOADED DISK)';
+    stepPt.classList.add('active');
+    stepDisk.classList.add('active');
+
+    badgeTlb.className = 'badge badge-miss';
+    badgeTlb.textContent = 'MISS';
+    tlbStepDesc.textContent = `Page ${data.page} not in TLB. Checked Page Table.`;
+
+    badgePt.className = 'badge badge-fault';
+    badgePt.textContent = 'PAGE FAULT';
+    ptStepDesc.textContent = `Page ${data.page} not in RAM! Must fetch from disk.`;
+
+    badgeDisk.className = 'badge badge-hit';
+    badgeDisk.textContent = `READ 256B -> FRAME ${data.frame}`;
+    diskStepDesc.textContent = `Read 256 bytes from BACKING_STORE.bin into Frame ${data.frame}.`;
+  } else {
+    badgeStatus.className = 'badge badge-info';
+    badgeStatus.textContent = 'PAGE TABLE HIT (IN RAM)';
+    stepPt.classList.add('active');
+
+    badgeTlb.className = 'badge badge-miss';
+    badgeTlb.textContent = 'MISS';
+    tlbStepDesc.textContent = `Page ${data.page} not in TLB. Checked Page Table.`;
+
+    badgePt.className = 'badge badge-hit';
+    badgePt.textContent = `HIT (Frame ${data.frame})`;
+    ptStepDesc.textContent = `Page ${data.page} is already in RAM (Frame ${data.frame}).`;
+
+    badgeDisk.className = 'badge'; badgeDisk.textContent = 'NOT NEEDED';
+    diskStepDesc.textContent = `Page was already resident in memory.`;
+  }
+
+  stepPhys.classList.add('active');
+  badgePhys.textContent = `${data.frame} × 256 + ${data.offset} = ${data.physical}`;
+  physFormula.textContent = `Physical = (${data.frame} × 256) + ${data.offset} = ${data.physical}`;
+
+  // Update RAM Grid Cell Highlights
+  document.querySelectorAll('.ram-cell.current').forEach(c => c.classList.remove('current'));
+  for (let f = 0; f < numFrames; f++) {
+    const el = document.getElementById(`ram-frame-${f}`);
+    if (el) {
+      if (frameToPage[f] !== EMPTY) {
+        el.classList.add('occupied');
+        el.title = `Frame ${f}: Page ${frameToPage[f]}`;
+      } else {
+        el.classList.remove('occupied');
+        el.title = `Frame ${f}: Empty`;
+      }
+    }
+  }
+  const activeFrameCell = document.getElementById(`ram-frame-${data.frame}`);
+  if (activeFrameCell) {
+    activeFrameCell.classList.add('current');
+    activeFrameCell.title = `Frame ${data.frame}: Page ${data.page} [ACTIVE]`;
+  }
+
+  renderTlbTable(data.tlbHitIndex);
+  renderPageTable(data.page, inputSearchPt.value.trim());
+  updateMetrics();
+
+  // Prepend to Activity Log
+  const logRow = document.createElement('tr');
+  const tagHtml = data.isTlbHit 
+    ? '<span class="badge badge-hit">TLB HIT</span>'
+    : (data.isPageFault ? '<span class="badge badge-fault">FAULT</span>' : '<span class="badge badge-info">PT HIT</span>');
+  logRow.innerHTML = `
+    <td><strong>${data.logical}</strong></td>
+    <td>${data.physical}</td>
+    <td style="color:${data.signedByte < 0 ? '#f85149' : '#3fb950'};">${data.signedByte}</td>
+    <td>${tagHtml}</td>
+  `;
+  tblLogBody.insertBefore(logRow, tblLogBody.firstChild);
+  if (tblLogBody.children.length > 50) {
+    tblLogBody.removeChild(tblLogBody.lastChild);
+  }
+}
+
+/* Simulation Controls */
+function step() {
+  if (currentIndex >= ADDRESSES.length) {
+    pause();
+    badgeStatus.textContent = 'FINISHED ALL ADDRESSES';
+    return;
+  }
+  const addr = ADDRESSES[currentIndex];
+  translateAddress(addr);
+  currentIndex++;
+  execIndexBadge.textContent = `Address ${currentIndex} / ${ADDRESSES.length}`;
+}
+
+function play() {
+  if (isRunning) return;
+  isRunning = true;
+  btnPlay.textContent = '⏸ Pause';
+  btnPlay.classList.replace('btn-primary', 'btn-danger');
+  timerId = setInterval(() => {
+    if (currentIndex >= ADDRESSES.length) {
+      pause();
+    } else {
+      step();
+    }
+  }, speedMs);
+}
+
+function pause() {
+  if (!isRunning) return;
+  isRunning = false;
+  btnPlay.textContent = '▶ Run';
+  btnPlay.classList.replace('btn-danger', 'btn-primary');
+  clearInterval(timerId);
+  timerId = null;
+}
+
+/* Event Listeners */
+btnPlay.addEventListener('click', () => isRunning ? pause() : play());
+btnStep.addEventListener('click', () => { pause(); step(); });
+btnStep10.addEventListener('click', () => {
+  pause();
+  for (let i = 0; i < 10 && currentIndex < ADDRESSES.length; i++) step();
+});
+btnReset.addEventListener('click', resetSim);
+
+cfgFrames.addEventListener('change', resetSim);
+cfgTlbPolicy.addEventListener('change', resetSim);
+cfgPagePolicy.addEventListener('change', resetSim);
+
+cfgSpeed.addEventListener('input', (e) => {
+  speedMs = parseInt(e.target.value, 10);
+  speedLabel.textContent = `${speedMs} ms`;
+  if (isRunning) {
+    clearInterval(timerId);
+    timerId = setInterval(step, speedMs);
+  }
+});
+
+document.getElementById('btnCustomTranslate').addEventListener('click', () => {
+  const val = parseInt(document.getElementById('inputCustomAddr').value, 10);
+  if (!isNaN(val) && val >= 0 && val <= 65535) {
+    pause();
+    translateAddress(val);
+  } else {
+    alert('Please enter a valid 16-bit address between 0 and 65535.');
+  }
+});
+
+document.querySelectorAll('.quick-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const addr = parseInt(btn.getAttribute('data-addr'), 10);
+    document.getElementById('inputCustomAddr').value = addr;
+    pause();
+    translateAddress(addr);
+  });
+});
+
+document.getElementById('btnClearLog').addEventListener('click', () => {
+  tblLogBody.innerHTML = '';
+});
+
+inputSearchPt.addEventListener('input', (e) => {
+  renderPageTable(-1, e.target.value.trim());
+});
+
+/* Boot */
+resetSim();
+</script>
+
+</body>
+</html>
