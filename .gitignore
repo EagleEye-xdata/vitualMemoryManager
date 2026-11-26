@@ -1,0 +1,17 @@
+# Binaries
+vmm
+vmm.exe
+*.exe
+*.o
+*.obj
+
+# Test outputs
+test_output/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# OS generated
+.DS_Store
+Thumbs.db
